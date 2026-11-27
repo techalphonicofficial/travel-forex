@@ -1,5 +1,6 @@
 'use client';
 
+import { guestText } from '@/utils/paxText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import hotelService from '../services/hotelService';
@@ -435,7 +436,7 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
                 <div className="hb-field hb-pax" ref={paxRef}>
                     <small>Rooms & guests</small>
                     <button type="button" className="hb-field-btn" onClick={() => setPaxOpen((value) => !value)}>
-                        {rooms.length} Room{rooms.length > 1 ? 's' : ''}, {totals.adults + totals.children} Guest{totals.adults + totals.children > 1 ? 's' : ''}
+                        {guestText(rooms)}
                     </button>
                     <em>{paxLabel}</em>
 

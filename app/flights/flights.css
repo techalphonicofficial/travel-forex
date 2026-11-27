@@ -1334,6 +1334,16 @@
     width: 260px;
 }
 
+/* Preferred airline + booking instructions, top of the form */
+.tj-top-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px 22px;
+    margin-bottom: 14px;
+}
+
 /* Options row */
 .tj-search-options {
     display: flex;

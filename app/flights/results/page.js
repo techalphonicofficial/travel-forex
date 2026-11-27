@@ -11,6 +11,8 @@ import flightService from '@/app/services/flightBookingService';
 import { FlightSearchForm } from '../FlightsClient';
 import { useStickyHeaderOffset } from '../BookingTopBar';
 import SelectionShareBar from '@/components/share/SelectionShareBar';
+import { InstructionsButton, PriceDisclaimer, PriceNote, disclaimerSeen, markDisclaimerSeen } from '@/components/booking/BookingContent';
+import { travellerText as paxTravellerText } from '@/utils/paxText';
 
 /* =========================================================
    CONSTANTS
@@ -19,7 +21,7 @@ import SelectionShareBar from '@/components/share/SelectionShareBar';
 const SEARCH_KEY = 'tripjack_flight_search';
 const SELECTED_KEY = 'tripjack_selected_flight';
 const UNAVAILABLE_KEY = 'tripjack_unavailable_flights';
-const DATE_PRICES_KEY = 'tripjack_flight_date_prices';
+const DATE_PRICES_KEY = 'tripjack_flight_date_prices_v2';
 const DATE_PRICE_TTL = 20 * 60 * 1000;
 
 const PAX_TYPES = [
@@ -66,6 +68,10 @@ const DEFAULT_FILTERS = {
     fareTypes: [],
     refundTypes: [],
     layoverAirports: [],
+    departureAirports: [],
+    arrivalAirports: [],
+    departureTerminals: [],
+    arrivalTerminals: [],
     freeMeal: false,
     checkInBaggage: false,
     hideNearbyAirports: false,
@@ -165,10 +171,11 @@ const getFares = (flight) =>
 
 const getAdultFare = (fare) => fare?.fd?.ADULT || {};
 
+/* total for all travellers (allPax is added once the search is known) */
 const getFarePrice = (fare) =>
-    Number(getAdultFare(fare)?.fC?.TF ?? getAdultFare(fare)?.fC?.NF ?? 0) || 0;
+    Number(fare?.allPax) || Number(getAdultFare(fare)?.fC?.TF ?? getAdultFare(fare)?.fC?.NF ?? 0) || 0;
 
-/* lowest adult fare across a list of flights (0 when none) */
+/* lowest fare across a list of flights (0 when none) */
 const cheapestFare = (flights) =>
     flights.reduce((min, flight) => {
         getFares(flight).forEach((fare) => {
@@ -215,7 +222,7 @@ const getFareBreakup = (fare, search) =>
             label,
             count,
             base: Number(fC.BF || 0),
-            taxes: Number(fC.TAF || 0),
+            taxes: Number(fC.TF || 0) - Number(fC.BF || 0),
             total: Number(fC.TF || 0),
         };
     }).filter((row) => row.count > 0);
@@ -225,6 +232,23 @@ const getFareTotal = (fare, search) =>
         (sum, row) => sum + row.total * row.count,
         0
     );
+
+/* fares of every list with the total for all travellers */
+const withTotals = (tripInfos, search) =>
+    Object.fromEntries(Object.entries(tripInfos || {}).map(([key, flights]) => [
+        key,
+        Array.isArray(flights)
+            ? flights.map((flight) => ({
+                ...flight,
+                totalPriceList: getFares(flight).map((fare) => ({ ...fare, allPax: getFareTotal(fare, search) })),
+            }))
+            : flights,
+    ]));
+
+/* "5 Travellers (2 Adults, 2 Children, 1 Infant)"; no adult count means 1 */
+const travellerText = (search) => paxTravellerText({ ...search, adults: search?.adults ?? 1 });
+
+const terminalKey = (airport) => (airport?.terminal ? `${airport.code}|${airport.terminal}` : '');
 
 const getFlightId = (flight) =>
     getSegments(flight)
@@ -346,11 +370,7 @@ const buildFlightShareText = ({ rows, search, routeLabel, dateLabel }) => {
     const adults = Number(search.adults) || 1;
     const children = Number(search.children) || 0;
     const infants = Number(search.infants) || 0;
-    const travellers = [
-        `${adults} adult${adults > 1 ? 's' : ''}`,
-        children && `${children} child${children > 1 ? 'ren' : ''}`,
-        infants && `${infants} infant${infants > 1 ? 's' : ''}`,
-    ].filter(Boolean).join(', ');
+    const travellers = travellerText({ adults, children, infants });
 
     const lines = [
         `Flight options: ${routeLabel}`,
@@ -362,7 +382,7 @@ const buildFlightShareText = ({ rows, search, routeLabel, dateLabel }) => {
         const refund = getRefundType(fare);
         lines.push(`${index + 1}) ${item.airlines.map((a) => a.name || a.code).join(' + ')} (${item.flightNumbers.join(', ')})`);
         item.summaries.forEach((summary) => lines.push(`   ${journeyText(summary)}`));
-        lines.push(`   ${money(getFarePrice(fare))} per adult · ${getFareName(fare)} fare${baggage.checkIn ? ` · Check-in ${baggage.checkIn}` : ''}${refund ? ` · ${refund.label}` : ''}`);
+        lines.push(`   ${money(getFarePrice(fare))} total · ${getFareName(fare)} fare${baggage.checkIn ? ` · Check-in ${baggage.checkIn}` : ''}${refund ? ` · ${refund.label}` : ''}`);
         lines.push('');
     });
     lines.push('Fares are live at the time of sharing and can change until the booking is made.');
@@ -417,7 +437,7 @@ function FlightCompare({ rows, onClose, onRemove, onSelect, multiLeg }) {
                                         <AirlineLogo code={item.airlines[0]?.code} name={item.airlines[0]?.name} size={30} />
                                         <strong>{item.airlines.map((a) => a.name || a.code).join(' + ')}</strong>
                                         <small>{item.flightNumbers.join(', ')}</small>
-                                        <span className="fr-cmp-price">{money(getFarePrice(fare))}<small> /adult</small></span>
+                                        <span className="fr-cmp-price">{money(getFarePrice(fare))}<small> total</small></span>
                                         {getFarePrice(fare) === cheapest && rows.length > 1 && <em className="fr-cmp-best">Cheapest</em>}
                                     </th>
                                 ))}
@@ -645,6 +665,10 @@ export default function FlightResultsPage() {
     // flights picked to compare / share, per leg: { [legKey]: [{ id, fareId }] }
     const [picked, setPicked] = useState({});
     const [compareOpen, setCompareOpen] = useState(false);
+    // selected flights waiting for the price pop-up
+    const [disclaimerFor, setDisclaimerFor] = useState(null);
+    // one search = same request (dates, route, travellers)
+    const noticeKey = searchData?.request ? `flight:${JSON.stringify(searchData.request)}` : '';
 
     /* =====================================================
        SEARCH CONTEXT
@@ -657,7 +681,7 @@ export default function FlightResultsPage() {
         [searchData]
     );
     const tripInfos = useMemo(
-        () => getTripInfos(searchData?.response),
+        () => withTotals(getTripInfos(searchData?.response), searchData?.search),
         [searchData]
     );
 
@@ -810,6 +834,10 @@ export default function FlightResultsPage() {
                 if (f.arrivalSlots.length && !f.arrivalSlots.includes(getSlot(getHour(main.last?.at)))) return false;
                 if (f.airlines.length && !item.airlines.some((airline) => f.airlines.includes(airline.code))) return false;
                 if (f.layoverAirports.length && !item.summaries.some((s) => s.via.some((code) => f.layoverAirports.includes(code)))) return false;
+                if (f.departureAirports.length && !item.summaries.some((s) => f.departureAirports.includes(s.first?.da?.code))) return false;
+                if (f.arrivalAirports.length && !item.summaries.some((s) => f.arrivalAirports.includes(s.last?.aa?.code))) return false;
+                if (f.departureTerminals.length && !item.summaries.some((s) => f.departureTerminals.includes(terminalKey(s.first?.da)))) return false;
+                if (f.arrivalTerminals.length && !item.summaries.some((s) => f.arrivalTerminals.includes(terminalKey(s.last?.aa)))) return false;
                 if (f.maxDuration !== '' && item.summaries.some((s) => s.duration > Number(f.maxDuration))) return false;
                 if (f.maxLayover !== '' && item.summaries.some((s) => s.layover > Number(f.maxLayover))) return false;
                 if (flightNumberQuery && !item.flightNumbers.some((num) => num.replace(/[^a-z0-9]/gi, '').toLowerCase().includes(flightNumberQuery))) return false;
@@ -858,6 +886,7 @@ export default function FlightResultsPage() {
         const fareTypes = new Map();
         const refundTypes = new Map();
         const layovers = new Map();
+        const places = { departureAirports: new Map(), arrivalAirports: new Map(), departureTerminals: new Map(), arrivalTerminals: new Map() };
         const stops = new Map();
         let min = Infinity;
         let max = 0;
@@ -900,6 +929,13 @@ export default function FlightResultsPage() {
                 setMin(layovers, code, { code }, cheapest)
             );
 
+            [['departure', (s) => s.first?.da], ['arrival', (s) => s.last?.aa]].forEach(([side, airportOf]) => {
+                const airports = new Map(item.summaries.map(airportOf).filter((a) => a?.code).map((a) => [a.code, a]));
+                airports.forEach((a, code) => setMin(places[`${side}Airports`], code, { code, name: `${a.name || a.city || code} (${code})` }, cheapest));
+                const terminals = new Map(item.summaries.map(airportOf).filter((a) => terminalKey(a)).map((a) => [terminalKey(a), a]));
+                terminals.forEach((a, code) => setMin(places[`${side}Terminals`], code, { code, name: `${a.code} · ${a.terminal}` }, cheapest));
+            });
+
             const maxStops = Math.max(...item.summaries.map((s) => s.stops));
             setMin(stops, maxStops >= 2 ? '2+' : String(maxStops), {}, cheapest);
         });
@@ -909,6 +945,7 @@ export default function FlightResultsPage() {
             fareTypes: [...fareTypes.values()].sort((a, b) => a.price - b.price),
             refundTypes: [...refundTypes.values()],
             layovers: [...layovers.values()].sort((a, b) => a.code.localeCompare(b.code)),
+            ...Object.fromEntries(Object.entries(places).map(([key, map]) => [key, [...map.values()].sort((a, b) => a.name.localeCompare(b.name))])),
             stops,
             minPrice: Number.isFinite(min) ? Math.floor(min) : 0,
             maxPrice: Math.ceil(max),
@@ -943,6 +980,10 @@ export default function FlightResultsPage() {
         ...filters.fareTypes.map((value) => ({ key: 'fareTypes', value, label: value })),
         ...filters.refundTypes.map((value) => ({ key: 'refundTypes', value, label: Object.values(REFUND_TYPES).find((t) => t.value === value)?.label })),
         ...filters.layoverAirports.map((value) => ({ key: 'layoverAirports', value, label: `Via ${value}` })),
+        ...filters.departureAirports.map((value) => ({ key: 'departureAirports', value, label: `From ${value}` })),
+        ...filters.arrivalAirports.map((value) => ({ key: 'arrivalAirports', value, label: `To ${value}` })),
+        ...filters.departureTerminals.map((value) => ({ key: 'departureTerminals', value, label: `Dep ${value.replace('|', ' ')}` })),
+        ...filters.arrivalTerminals.map((value) => ({ key: 'arrivalTerminals', value, label: `Arr ${value.replace('|', ' ')}` })),
         ...(filters.freeMeal ? [{ key: 'freeMeal', label: 'Free meal' }] : []),
         ...(filters.checkInBaggage ? [{ key: 'checkInBaggage', label: 'Check-in baggage' }] : []),
         ...(filters.hideNearbyAirports ? [{ key: 'hideNearbyAirports', label: 'No nearby airports' }] : []),
@@ -1050,7 +1091,7 @@ export default function FlightResultsPage() {
                 const response = await flightService.search(request);
                 const infos = getTripInfos(response);
                 const flights = Object.values(infos).flatMap((list) => (Array.isArray(list) ? list : []));
-                save(date, { price: cheapestFare(flights), at: Date.now() });
+                save(date, { price: cheapestFare(Object.values(withTotals({ flights }, search))[0]), at: Date.now() });
                 return true;
             } catch {
                 save(date, { price: 0, failed: true, at: Date.now() });
@@ -1243,9 +1284,14 @@ export default function FlightResultsPage() {
        CONTINUE -> REVIEW (one priceId per leg)
     ===================================================== */
 
-    const continueToReview = async (selectedMap = selectedFlights) => {
+    const continueToReview = async (selectedMap = selectedFlights, confirmed = false) => {
         if (!flightLegs.every((leg) => selectedMap[leg.key])) {
             toast.error('Please select a flight for every sector.');
+            return;
+        }
+        // price pop-up once per search
+        if (!confirmed && !disclaimerSeen(noticeKey)) {
+            setDisclaimerFor(selectedMap);
             return;
         }
 
@@ -1424,7 +1470,7 @@ export default function FlightResultsPage() {
                     <tr>
                         <th>Traveller</th>
                         <th>Base fare</th>
-                        <th>Taxes &amp; fees</th>
+                        <th>GST &amp; other taxes</th>
                         <th>Total</th>
                     </tr>
                 </thead>
@@ -1438,7 +1484,7 @@ export default function FlightResultsPage() {
                         </tr>
                     ))}
                     <tr className="fr-table-total">
-                        <td colSpan={3}>Total ({travellerCount} traveller{travellerCount > 1 ? 's' : ''})</td>
+                        <td colSpan={3}>Total ({travellerText(search)})</td>
                         <td>{money(total)}</td>
                     </tr>
                 </tbody>
@@ -1491,6 +1537,7 @@ export default function FlightResultsPage() {
             return;
         }
         setPicked({ ...picked, [key]: [...list, { id: item.id, fareId: fare?.id }] });
+        if (!list.length && enrichedFlights.length > 1) toast('Added. Add one more flight to compare.', { icon: 'ℹ️', duration: 2500 });
     };
 
     const shareRouteLabel = activeLeg?.isCombo
@@ -1540,7 +1587,7 @@ export default function FlightResultsPage() {
                     <div className="fr-price-col">
                         <span className="fr-price-from">{fares.length > 1 ? 'Starts from' : 'Price'}</span>
                         <strong>{money(getFarePrice(fares[0]))}</strong>
-                        <small>per adult</small>
+                        <small>total for {travellerText(search)}</small>
                         {seatsLeft && seatsLeft <= 9 && (
                             <em className="fr-seats">{seatsLeft} seat{seatsLeft > 1 ? 's' : ''} left</em>
                         )}
@@ -1624,7 +1671,7 @@ export default function FlightResultsPage() {
                         onClick={() => togglePick(item, chosenFare)}
                         aria-pressed={legPicks.some((pick) => pick.id === item.id)}
                     >
-                        {legPicks.some((pick) => pick.id === item.id) ? '✓ Added' : '＋ Compare & share'}
+                        {legPicks.some((pick) => pick.id === item.id) ? '✓ Added' : enrichedFlights.length > 1 ? '＋ Compare & share' : '＋ Share'}
                     </button>
 
                     <button
@@ -1721,7 +1768,7 @@ export default function FlightResultsPage() {
                             <div className="fr-summary-item">
                                 <small>Travellers &amp; Class</small>
                                 <strong>
-                                    {travellerCount} Traveller{travellerCount > 1 ? 's' : ''}, {humanize(search.cabinClass || 'ECONOMY')}
+                                    {travellerText(search)}, {humanize(search.cabinClass || 'ECONOMY')}
                                     {fareTypeLabel && ` • ${fareTypeLabel}`}
                                 </strong>
                             </div>
@@ -1786,7 +1833,7 @@ export default function FlightResultsPage() {
                             </div>
 
                             <div className="fr-bottom-total">
-                                <small>Total for {travellerCount} traveller{travellerCount > 1 ? 's' : ''}</small>
+                                <small>Total for {travellerText(search)}</small>
                                 <strong>{money(selectedTotal)}</strong>
                             </div>
 
@@ -1841,7 +1888,7 @@ export default function FlightResultsPage() {
                             </div>
                         </FilterSection>
 
-                        <FilterSection title="Price (per adult)" onClear={filters.minPrice !== '' || filters.maxPrice !== '' ? () => setFilters((prev) => ({ ...prev, minPrice: '', maxPrice: '' })) : null}>
+                        <FilterSection title={`Total price (${travellerText(search)})`} onClear={filters.minPrice !== '' || filters.maxPrice !== '' ? () => setFilters((prev) => ({ ...prev, minPrice: '', maxPrice: '' })) : null}>
                             <input
                                 type="range"
                                 className="fr-range"
@@ -1938,6 +1985,66 @@ export default function FlightResultsPage() {
                         </FilterSection>
 
                         {filterOptions.layovers.length > 0 && (
+                            <FilterSection title="Layover duration" onClear={filters.maxLayover !== '' ? () => updateFilter('maxLayover', '') : null}>
+                                <label className="fr-select-label">
+                                    Total layover up to
+                                    <select value={filters.maxLayover} onChange={(event) => updateFilter('maxLayover', event.target.value)}>
+                                        <option value="">Any</option>
+                                        {[60, 120, 180, 240, 360, 720].map((min) => <option key={min} value={min}>{formatDuration(min)}</option>)}
+                                    </select>
+                                </label>
+                            </FilterSection>
+                        )}
+
+                        {filterOptions.departureTerminals.length > 1 && (
+                            <FilterSection title="Departure terminal" onClear={filters.departureTerminals.length ? () => updateFilter('departureTerminals', []) : null}>
+                                {filterOptions.departureTerminals.map((option) => (
+                                    <label className="fr-check" key={option.code}>
+                                        <input type="checkbox" checked={filters.departureTerminals.includes(option.code)} onChange={() => toggleFilter('departureTerminals', option.code)} />
+                                        <span>{option.name} <small>({option.count})</small></span>
+                                        <b>{money(option.price)}</b>
+                                    </label>
+                                ))}
+                            </FilterSection>
+                        )}
+
+                        {filterOptions.arrivalTerminals.length > 1 && (
+                            <FilterSection title="Arrival terminal" onClear={filters.arrivalTerminals.length ? () => updateFilter('arrivalTerminals', []) : null}>
+                                {filterOptions.arrivalTerminals.map((option) => (
+                                    <label className="fr-check" key={option.code}>
+                                        <input type="checkbox" checked={filters.arrivalTerminals.includes(option.code)} onChange={() => toggleFilter('arrivalTerminals', option.code)} />
+                                        <span>{option.name} <small>({option.count})</small></span>
+                                        <b>{money(option.price)}</b>
+                                    </label>
+                                ))}
+                            </FilterSection>
+                        )}
+
+                        {filterOptions.departureAirports.length > 1 && (
+                            <FilterSection title="Departure airport" onClear={filters.departureAirports.length ? () => updateFilter('departureAirports', []) : null}>
+                                {filterOptions.departureAirports.map((option) => (
+                                    <label className="fr-check" key={option.code}>
+                                        <input type="checkbox" checked={filters.departureAirports.includes(option.code)} onChange={() => toggleFilter('departureAirports', option.code)} />
+                                        <span>{option.name} <small>({option.count})</small></span>
+                                        <b>{money(option.price)}</b>
+                                    </label>
+                                ))}
+                            </FilterSection>
+                        )}
+
+                        {filterOptions.arrivalAirports.length > 1 && (
+                            <FilterSection title="Arrival airport" onClear={filters.arrivalAirports.length ? () => updateFilter('arrivalAirports', []) : null}>
+                                {filterOptions.arrivalAirports.map((option) => (
+                                    <label className="fr-check" key={option.code}>
+                                        <input type="checkbox" checked={filters.arrivalAirports.includes(option.code)} onChange={() => toggleFilter('arrivalAirports', option.code)} />
+                                        <span>{option.name} <small>({option.count})</small></span>
+                                        <b>{money(option.price)}</b>
+                                    </label>
+                                ))}
+                            </FilterSection>
+                        )}
+
+                        {filterOptions.layovers.length > 0 && (
                             <FilterSection title="Layover airports" defaultOpen={false} onClear={filters.layoverAirports.length ? () => updateFilter('layoverAirports', []) : null}>
                                 {filterOptions.layovers.map((layover) => (
                                     <label className="fr-check" key={layover.code}>
@@ -1955,13 +2062,6 @@ export default function FlightResultsPage() {
                                 <select value={filters.maxDuration} onChange={(event) => updateFilter('maxDuration', event.target.value)}>
                                     <option value="">Any</option>
                                     {[120, 180, 300, 480, 720, 960, 1440].map((min) => <option key={min} value={min}>{formatDuration(min)}</option>)}
-                                </select>
-                            </label>
-                            <label className="fr-select-label">
-                                Max layover
-                                <select value={filters.maxLayover} onChange={(event) => updateFilter('maxLayover', event.target.value)}>
-                                    <option value="">Any</option>
-                                    {[60, 120, 180, 240, 360, 720].map((min) => <option key={min} value={min}>{formatDuration(min)}</option>)}
                                 </select>
                             </label>
                         </FilterSection>
@@ -1984,6 +2084,8 @@ export default function FlightResultsPage() {
 
                     {/* RESULTS */}
                     <section className="fr-content">
+                        <InstructionsButton type="flight" align />
+                        <PriceNote type="flight" />
 
                         {/* SECTOR STEPPER (domestic round trip / multi city) */}
                         {flightLegs.length > 1 && (
@@ -2117,7 +2219,7 @@ export default function FlightResultsPage() {
                     max={MAX_PICKS}
                     title={`${pickedRows.length} flight${pickedRows.length > 1 ? 's' : ''} selected · ${shareRouteLabel}`}
                     hint={pickedRows.length < 2 ? 'Add one more to compare, or share it now' : `Compare or share · up to ${MAX_PICKS}`}
-                    onCompare={() => setCompareOpen(true)}
+                    onCompare={pickedRows.length > 1 ? () => setCompareOpen(true) : undefined}
                     onClear={() => {
                         setPicked({ ...picked, [activeLeg.key]: [] });
                         setCompareOpen(false);
@@ -2136,6 +2238,19 @@ export default function FlightResultsPage() {
                         onSelect={({ item, fare }) => {
                             setCompareOpen(false);
                             selectFlight(item, fare);
+                        }}
+                    />
+                )}
+
+                {disclaimerFor && (
+                    <PriceDisclaimer
+                        type="flight"
+                        onClose={() => setDisclaimerFor(null)}
+                        onContinue={() => {
+                            const selectedMap = disclaimerFor;
+                            markDisclaimerSeen(noticeKey);
+                            setDisclaimerFor(null);
+                            continueToReview(selectedMap, true);
                         }}
                     />
                 )}

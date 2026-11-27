@@ -80,6 +80,10 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+/*
+ * Signup. With email OTP on, the server answers { otpRequired, data: { challengeId, email } }
+ * and the account is created by verifyRegisterOtp.
+ */
 export const registerCustomer = async ({ firstName, lastName, email, password, phone }) => {
   const name = [firstName, lastName].filter(Boolean).join(' ').trim();
   const response = await apiClient.post('/customers/register', {
@@ -98,6 +102,17 @@ export const registerCustomer = async ({ firstName, lastName, email, password, p
   return response.data;
 };
 
+export const verifyRegisterOtp = async ({ challengeId, otp }) => {
+  const response = await apiClient.post('/customers/register/verify', { challengeId, otp });
+  const user = response.data?.data?.user;
+  if (user?.token) setAuthSession({ user, token: user.token });
+  return response.data;
+};
+
+/*
+ * Login. With email OTP on, a correct password returns { otpRequired, data: { challengeId } }
+ * and the session starts in verifyLoginOtp.
+ */
 export const loginCustomer = async ({ email, password }) => {
   const response = await apiClient.post('/customers/login', {
     email,
@@ -110,6 +125,20 @@ export const loginCustomer = async ({ email, password }) => {
     setAuthSession({ user, token });
   }
 
+  return response.data;
+};
+
+export const verifyLoginOtp = async ({ challengeId, otp }) => {
+  const response = await apiClient.post('/customers/login/verify', { challengeId, otp });
+  const user = response.data?.data?.user;
+  const token = response.data?.data?.token;
+  if (user && token) setAuthSession({ user, token });
+  return response.data;
+};
+
+/* purpose: 'SIGNUP' | 'LOGIN' */
+export const resendAuthOtp = async ({ challengeId, purpose }) => {
+  const response = await apiClient.post('/customers/otp/resend', { challengeId, purpose });
   return response.data;
 };
 

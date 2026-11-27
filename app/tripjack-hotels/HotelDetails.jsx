@@ -9,6 +9,8 @@ import hotelService from '../services/hotelService';
 import BookingTopBar from '../flights/BookingTopBar';
 import { Stars } from './TripJackHotelCard';
 import { AboutSections, Collapse, Points, PolicySections } from './HotelInfo';
+import { BookingModal, InstructionsButton, TermsList } from '@/components/booking/BookingContent';
+import { guestText, paxParts } from '@/utils/paxText';
 import {
     BOOKING_CONTEXT_KEY,
     HOTEL_STEPS,
@@ -36,7 +38,8 @@ const GENERAL_RULES = [
 
 const CANCELLATION_RULES = [
     'The cancellation policy depends on the room you choose. It is confirmed again before payment and shown on your booking and voucher.',
-    'Cancelling within the free cancellation period costs nothing; after it, the charge shown for that period applies.',
+    'The hotel does not charge for cancelling within the period shown; after it, the charge shown for that period applies.',
+    'Booking charges and GST on them, if any, are non-refundable if you cancel.',
     'If you do not check in (no-show), the full booking amount is charged.',
     'Refunds are made to your original payment method within 5–7 working days of cancellation.',
     'To cancel, contact our support team with your Booking ID.',
@@ -48,7 +51,7 @@ const apiError = (error, fallback) => error?.response?.data?.message || error?.m
 const cancellationSummary = (option) => {
     if (option?.cancellation?.isRefundable === false) return { tone: 'danger', text: 'Non-refundable' };
     const until = freeCancellationUntil(option);
-    if (until) return { tone: 'success', text: `Free cancellation till ${formatDateTime(until)}` };
+    if (until) return { tone: 'success', text: `No hotel cancellation charge till ${formatDateTime(until)}` };
     return { tone: 'warning', text: 'Cancellation charges apply' };
 };
 
@@ -96,6 +99,7 @@ export function CancellationTable({ option }) {
         return <p className="hb-muted hb-small" style={{ margin: 0 }}>{option?.cancellation?.isRefundable === false ? 'This booking is non-refundable.' : 'Cancellation charges as per hotel policy.'}</p>;
     }
     return (
+        <>
         <table className="hb-penalties">
             <thead>
                 <tr><th>If you cancel between</th><th>Charge</th></tr>
@@ -104,11 +108,13 @@ export function CancellationTable({ option }) {
                 {penalties.map((p, i) => (
                     <tr key={i}>
                         <td>{formatDateTime(p.from)} – {formatDateTime(p.to)}</td>
-                        <td><b>{Number(p.amount) === 0 ? 'Free' : money(p.amount)}</b></td>
+                        <td><b>{Number(p.amount) === 0 ? 'No hotel charge' : money(p.amount)}</b></td>
                     </tr>
                 ))}
             </tbody>
         </table>
+        <p className="hb-muted hb-small" style={{ margin: '6px 0 0' }}>Booking charges and GST on them, if any, are non-refundable if you cancel.</p>
+        </>
     );
 }
 
@@ -124,12 +130,13 @@ export default function HotelDetails({ hotel }) {
     const [lightbox, setLightbox] = useState(null);
     const [confirming, setConfirming] = useState(null);
     const [soldOut, setSoldOut] = useState([]);
+    const [aboutOpen, setAboutOpen] = useState(false);
 
     const nights = nightsBetween(search.checkIn, search.checkOut) || 1;
     const totals = guestCount(search.rooms || []);
     const images = hotel.images?.length ? hotel.images : hotel.image ? [{ url: hotel.image, caption: '' }] : [];
     const mapUrl = hotel.coordinates?.lat
-        ? `https://www.google.com/maps/search/?api=1&query=${hotel.coordinates.lat},${hotel.coordinates.long}`
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hotel.coordinates.lat},${hotel.coordinates.long}`)}`
         : null;
 
     /* live room options for these dates */
@@ -179,6 +186,9 @@ export default function HotelDetails({ hotel }) {
                 reviewHash: pricing.data?.reviewHash,
                 correlationId: pricing.data?.correlationId || hotel.correlationId || search.correlationId,
                 hid: String(hotel.hotelId),
+                // stay dates: used by our server for pricing, not sent on to the supplier
+                checkIn: search.checkIn,
+                checkOut: search.checkOut,
             });
             const review = response?.data;
             if (!response?.success || !review?.bookingId || review?.status?.success === false) {
@@ -204,6 +214,7 @@ export default function HotelDetails({ hotel }) {
     };
 
     const descriptions = descriptionSections(hotel);
+    const aboutText = (descriptions.find((section) => section.key === 'location') || descriptions[0])?.points.slice(0, 2).join(' ') || '';
     const checkTimes = hotel.policies?.checkInCheckOut || {};
 
     return (
@@ -254,6 +265,21 @@ export default function HotelDetails({ hotel }) {
                     </div>
                 )}
 
+                {/* ABOUT (short); everything in a pop-up */}
+                {(descriptions.length > 0 || hotel.amenities?.length > 0) && (
+                    <section className="hb-card-box" id="overview" style={{ scrollMarginTop: 140, margin: '14px 0' }}>
+                        <h2>About this property</h2>
+                        {aboutText && <p style={{ margin: '0 0 8px' }}>{aboutText.length > 260 ? `${aboutText.slice(0, 257)}…` : aboutText}</p>}
+                        {hotel.amenities?.length > 0 && (
+                            <p className="hb-muted" style={{ margin: '0 0 8px' }}>{hotel.amenities.slice(0, 6).map((name) => `${amenityIcon(name)} ${name}`).join('  ·  ')}</p>
+                        )}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' }}>
+                            <button type="button" className="bc bc-btn bc-btn-outline bc-btn-sm" onClick={() => setAboutOpen(true)}>View full property details</button>
+                            <InstructionsButton type="hotel" />
+                        </div>
+                    </section>
+                )}
+
                 <nav className="hb-tabs" aria-label="Hotel sections">
                     <a href="#rooms">Rooms</a>
                     {descriptions.length > 0 && <a href="#overview">Overview</a>}
@@ -270,7 +296,7 @@ export default function HotelDetails({ hotel }) {
                             {options.length > 0 && (
                                 <div className="hb-room-filters">
                                     <button type="button" className={`hb-chip ${roomFilter === 'ALL' ? 'active' : ''}`} onClick={() => setRoomFilter('ALL')}>All ({options.length})</button>
-                                    <button type="button" className={`hb-chip ${roomFilter === 'FREE' ? 'active' : ''}`} onClick={() => setRoomFilter('FREE')}>Free cancellation</button>
+                                    <button type="button" className={`hb-chip ${roomFilter === 'FREE' ? 'active' : ''}`} onClick={() => setRoomFilter('FREE')}>No cancellation charge by hotel</button>
                                     {mealTypes.map((meal) => (
                                         <button type="button" key={meal} className={`hb-chip ${roomFilter === meal ? 'active' : ''}`} onClick={() => setRoomFilter(meal)}>{meal}</button>
                                     ))}
@@ -309,15 +335,14 @@ export default function HotelDetails({ hotel }) {
                                                         <li key={i}>
                                                             {(option.roomInfo || []).length > 1 && <b>Room {i + 1}: </b>}
                                                             {!sameRoom && `${room.name} · `}
-                                                            {room.adults} adult{room.adults > 1 ? 's' : ''}
-                                                            {room.children ? `, ${room.children} child${room.children > 1 ? 'ren' : ''}` : ''}
+                                                            {paxParts({ adults: room.adults, children: room.children })}
                                                         </li>
                                                     ))}
                                                 </ul>
                                                 <div className="hb-tags">
                                                     <span className={`hb-tag ${/room only/i.test(mealLabel(option.mealBasis)) ? '' : 'info'}`}>🍽 {mealLabel(option.mealBasis)}</span>
                                                     {free ? (
-                                                        <span className="hb-tag success">✓ Free cancellation{until ? ` till ${formatDateTime(until)}` : ''}</span>
+                                                        <span className="hb-tag success">✓ No hotel cancellation charge{until ? ` till ${formatDateTime(until)}` : ''}</span>
                                                     ) : (
                                                         <span className="hb-tag danger">Non-refundable</span>
                                                     )}
@@ -373,14 +398,6 @@ export default function HotelDetails({ hotel }) {
                             </div>
                         </section>
 
-                        {/* OVERVIEW */}
-                        {descriptions.length > 0 && (
-                            <section className="hb-card-box" id="overview" style={{ scrollMarginTop: 140 }}>
-                                <h2>About the property</h2>
-                                <AboutSections hotel={hotel} />
-                            </section>
-                        )}
-
                         {/* AMENITIES */}
                         {hotel.amenities?.length > 0 && (
                             <section className="hb-card-box" id="amenities" style={{ scrollMarginTop: 140 }}>
@@ -399,12 +416,11 @@ export default function HotelDetails({ hotel }) {
                             <div className="hb-info-grid">
                                 <div><small>Check-in</small><strong>From {checkTimes.checkin_from || '—'}{checkTimes.checkin_till && checkTimes.checkin_till !== 'anytime' ? ` to ${checkTimes.checkin_till}` : ''}</strong></div>
                                 <div><small>Check-out</small><strong>{checkTimes.checkout_from ? `Until ${checkTimes.checkout_from}` : '—'}</strong></div>
-                                {checkTimes.checkin_min_age && <div><small>Minimum check-in age</small><strong>{checkTimes.checkin_min_age} years</strong></div>}
                             </div>
                             <div style={{ marginTop: 12 }}>
                                 <Collapse
                                     title="Cancellation policy"
-                                    hint={options.length ? `${options.filter((o) => freeCancellationUntil(o)).length} of ${options.length} rooms with free cancellation` : ''}
+                                    hint={options.length ? `${options.filter((o) => freeCancellationUntil(o)).length} of ${options.length} rooms without hotel cancellation charge` : ''}
                                     defaultOpen
                                 >
                                     {pricing.loading ? (
@@ -437,6 +453,7 @@ export default function HotelDetails({ hotel }) {
                                     </div>
                                 </Collapse>
                                 <PolicySections hotel={hotel} />
+                                <Collapse title="General terms & conditions"><TermsList type="hotel" /></Collapse>
                                 <Collapse title="General rules">
                                     <Points points={GENERAL_RULES} />
                                 </Collapse>
@@ -450,11 +467,11 @@ export default function HotelDetails({ hotel }) {
                                 <p className="hb-muted" style={{ marginTop: 0 }}>{hotel.address?.full}</p>
                                 <iframe
                                     title="Hotel location"
-                                    src={`https://maps.google.com/maps?q=${hotel.coordinates.lat},${hotel.coordinates.long}&z=15&output=embed`}
+                                    src={`https://www.google.com/maps?q=${encodeURIComponent(`${hotel.coordinates.lat},${hotel.coordinates.long}`)}&z=15&output=embed`}
                                     style={{ width: '100%', height: 260, border: 0, borderRadius: 10 }}
-                                    loading="lazy"
-                                    referrerPolicy="no-referrer-when-downgrade"
+                                    allowFullScreen
                                 />
+                                <a className="hb-btn hb-btn-outline" style={{ display: 'block', marginTop: 10, textAlign: 'center', textDecoration: 'none' }} href={mapUrl} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
                             </section>
                         )}
                     </div>
@@ -468,8 +485,7 @@ export default function HotelDetails({ hotel }) {
                                 <span>{nights}N</span>
                                 <div style={{ textAlign: 'right' }}><small>Check-out</small><strong>{formatDate(search.checkOut)}</strong></div>
                             </div>
-                            <div className="hb-row"><span>Rooms</span><b>{(search.rooms || []).length}</b></div>
-                            <div className="hb-row"><span>Guests</span><b>{totals.adults} adult{totals.adults > 1 ? 's' : ''}{totals.children ? `, ${totals.children} child${totals.children > 1 ? 'ren' : ''}` : ''}</b></div>
+                            <div className="hb-row"><span>Rooms & guests</span><b>{guestText(search.rooms || [])}</b></div>
                             <button type="button" className="hb-btn hb-btn-outline" style={{ width: '100%', marginTop: 10 }} onClick={() => router.push('/hotel-booking')}>
                                 Change dates or guests
                             </button>
@@ -486,6 +502,25 @@ export default function HotelDetails({ hotel }) {
                         <p>We are checking the latest price and availability with the hotel.</p>
                     </div>
                 </div>
+            )}
+
+            {aboutOpen && (
+                <BookingModal title={hotel.name} width={860} onClose={() => setAboutOpen(false)}>
+                    <p style={{ marginTop: 0 }}>📍 {hotel.address?.full} {mapUrl && <a href={mapUrl} target="_blank" rel="noopener noreferrer">View on map</a>}</p>
+                    <p>{[hotel.propertyType, hotel.starRating ? `${hotel.starRating} star` : ''].filter(Boolean).join(' · ')}</p>
+                    <p><b>Check-in</b> {checkTimes.checkin_from || '—'} &nbsp; <b>Check-out</b> {checkTimes.checkout_from || '—'}</p>
+                    {descriptions.length > 0 && <AboutSections hotel={hotel} />}
+                    {hotel.amenities?.length > 0 && (
+                        <>
+                            <h3>Amenities</h3>
+                            <ul className="hb-amenity-grid">
+                                {hotel.amenities.map((name) => <li key={name}><span>{amenityIcon(name)}</span>{name}</li>)}
+                            </ul>
+                        </>
+                    )}
+                    <h3>Policies</h3>
+                    <PolicySections hotel={hotel} />
+                </BookingModal>
             )}
 
             {lightbox !== null && images.length > 0 && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { paxParts } from '@/utils/paxText';
 import Link from 'next/link';
 import { useState, useSyncExternalStore } from 'react';
 
@@ -62,12 +63,11 @@ export default function FlightLanding({ onPreset }) {
     const [cleared, setCleared] = useState(false);
     const recent = cleared || !stored ? [] : readRecent(FLIGHT_RECENT_KEY).map((item) => {
         const s = item.search || {};
-        const travellers = Number(s.adults || 1) + Number(s.children || 0) + Number(s.infants || 0);
         return {
             ...item,
             icon: item.tripType === 'ROUND_TRIP' ? '⇄' : '✈️',
             title: `${s.fromCode || s.from} → ${s.toCode || s.to}`,
-            subtitle: `${formatDay(s.departureDate)}${item.tripType === 'ROUND_TRIP' && s.returnDate ? ` – ${formatDay(s.returnDate)}` : ''} · ${travellers} traveller${travellers > 1 ? 's' : ''}`,
+            subtitle: `${formatDay(s.departureDate)}${item.tripType === 'ROUND_TRIP' && s.returnDate ? ` – ${formatDay(s.returnDate)}` : ''} · ${paxParts({ adults: s.adults || 1, children: s.children, infants: s.infants })}`,
         };
     });
 

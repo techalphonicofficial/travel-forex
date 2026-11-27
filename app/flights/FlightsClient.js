@@ -18,6 +18,8 @@ import airports from './airports.json';
 import FlightLanding, { FLIGHT_RECENT_KEY } from './FlightLanding';
 import { saveRecent } from '@/components/travel-landing/LandingSections';
 import flightService from '../services/flightBookingService';
+import { InstructionsButton } from '@/components/booking/BookingContent';
+import { paxParts } from '@/utils/paxText';
 
 import './flights.css';
 import toast from 'react-hot-toast';
@@ -79,7 +81,7 @@ const searchToggles = [
  * TripJack searchQuery.preferredAirline
  */
 const preferredAirlines = [
-    { code: '', label: 'Any Airline' },
+    { code: '', label: 'None' },
     { code: '6E', label: 'IndiGo' },
     { code: 'AI', label: 'Air India' },
     { code: 'IX', label: 'Air India Express' },
@@ -1285,9 +1287,8 @@ const updatePassenger = (type, value) => {
 
                     <People />
 
-                    <span className="tj-ellipsis">
-                        {totalPassengers} Traveller
-                        {totalPassengers !== 1 ? 's' : ''}, {cabinLabel}
+                    <span className="tj-ellipsis" title={`${paxParts(search)}, ${cabinLabel}`}>
+                        {paxParts(search) || '1 Adult'}, {cabinLabel}
                     </span>
 
                     <ChevronDown className="ms-auto" />
@@ -1456,6 +1457,39 @@ const updatePassenger = (type, value) => {
                 onSubmit={handleSearch}
                 className="tj-search-form"
             >
+                <div className="tj-top-row">
+                    <div className="tj-option-group tj-preferred-airline">
+
+                        <label className="tj-label">
+                            PREFERRED AIRLINE
+                        </label>
+
+                        <div className="tj-simple-field tj-small-field">
+                            <select
+                                value={search.preferredAirline}
+                                onChange={(event) =>
+                                    updateSearch(
+                                        'preferredAirline',
+                                        event.target.value
+                                    )
+                                }
+                            >
+                                {preferredAirlines.map((airline) => (
+                                    <option
+                                        key={airline.code || 'ANY'}
+                                        value={airline.code}
+                                    >
+                                        {airline.code
+                                            ? `${airline.label} (${airline.code})`
+                                            : airline.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                    </div>
+                    <InstructionsButton type="flight" />
+                </div>
 
                 {tripType !== 'MULTI_CITY' ? (
 
@@ -1751,38 +1785,6 @@ const updatePassenger = (type, value) => {
                                     {toggle.label}
                                 </label>
                             ))}
-                        </div>
-
-                    </div>
-
-
-                    <div className="tj-option-group tj-preferred-airline">
-
-                        <label className="tj-label">
-                            PREFERRED AIRLINE
-                        </label>
-
-                        <div className="tj-simple-field tj-small-field">
-                            <select
-                                value={search.preferredAirline}
-                                onChange={(event) =>
-                                    updateSearch(
-                                        'preferredAirline',
-                                        event.target.value
-                                    )
-                                }
-                            >
-                                {preferredAirlines.map((airline) => (
-                                    <option
-                                        key={airline.code || 'ANY'}
-                                        value={airline.code}
-                                    >
-                                        {airline.code
-                                            ? `${airline.label} (${airline.code})`
-                                            : airline.label}
-                                    </option>
-                                ))}
-                            </select>
                         </div>
 
                     </div>

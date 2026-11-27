@@ -11,6 +11,7 @@ export const DEFAULT_HOTEL_FILTERS = {
     priceBuckets: [],
     stars: [],
     refund: [],
+    gst: [],
     meals: [],
     propertyTypes: [],
     localities: [],
@@ -127,6 +128,10 @@ export default function HotelFilters({ filters, setFilters, facets, open, onClos
 
                 <Section title="Refund policy" onClear={filters.refund.length ? () => update('refund', []) : null}>
                     <CheckList items={facets.refund.filter((item) => item.count)} selected={filters.refund} onToggle={(value) => toggle('refund', value)} />
+                </Section>
+
+                <Section title="GST applicable" onClear={filters.gst.length ? () => update('gst', []) : null}>
+                    <CheckList items={facets.gst} selected={filters.gst} onToggle={(value) => toggle('gst', value)} />
                 </Section>
 
                 {facets.meals.length > 0 && (

@@ -1,10 +1,12 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import toast, { Toaster } from 'react-hot-toast';
 
 import './passenger-details.css';
+import { fillContact, getLoginContact } from '@/utils/loginContact';
+import { InstructionsButton, TermsList } from '@/components/booking/BookingContent';
 import BookingTopBar, { getSessionExpiry, useSessionTimer } from '../BookingTopBar';
 
 /* =========================================================
@@ -96,6 +98,8 @@ const emptyPassenger = (type, index) => ({
     passportIssueDate: '',
     pan: '',
     documentId: '',
+    ffAirline: '',
+    ffNumber: '',
 });
 
 const buildPassengers = (paxInfo, existing = []) =>
@@ -191,9 +195,11 @@ const validate = ({ passengers, contact, gst, emergency, req, firstTravel, lastT
 
         if (req.pan && i === 0) {
             const pan = p.pan.trim().toUpperCase();
-            if (!pan) set(k('pan'), 'Enter PAN of the lead traveller');
+            if (!pan) set(k('pan'), 'Enter PAN of Adult 1');
             else if (!PAN_REGEX.test(pan)) set(k('pan'), 'Enter a valid PAN (e.g. ABCDE1234F)');
         }
+
+        if (p.ffNumber && !/^[A-Z0-9]{4,20}$/.test(p.ffNumber)) set(k('ffNumber'), 'Use 4–20 letters and numbers');
 
         if (req.documentId && req.documentIdRequired && p.type !== 'INFANT' && !p.documentId.trim()) {
             set(k('documentId'), `Enter ${req.documentIdLabel.toLowerCase()}`);
@@ -276,6 +282,17 @@ function TravellerForm({ flow }) {
         mobile: flow?.contact?.mobile || '',
         countryCode: flow?.contact?.countryCode || '+91',
     }));
+
+    /* logged in: email and mobile from the account */
+    useEffect(() => {
+        let active = true;
+        getLoginContact(COUNTRY_CODES).then((login) => {
+            if (active && login) setContact((prev) => fillContact(prev, login));
+        });
+        return () => {
+            active = false;
+        };
+    }, [isLoggedIn]);
     const [gst, setGst] = useState(() => ({
         enabled: Boolean(flow?.gstInfo?.gstNumber) || req.gstRequired,
         gstNumber: flow?.gstInfo?.gstNumber || '',
@@ -288,6 +305,7 @@ function TravellerForm({ flow }) {
         name: flow?.emergencyContact?.name || '',
         mobile: flow?.emergencyContact?.mobile || '',
     }));
+    const [notes, setNotes] = useState(() => flow?.notes || '');
     const [submitted, setSubmitted] = useState(false);
     const [saving, setSaving] = useState(false);
 
@@ -296,6 +314,15 @@ function TravellerForm({ flow }) {
         const segments = Array.isArray(trip?.sI) ? trip.sI : [];
         return { segments, first: segments[0], last: segments[segments.length - 1] };
     }).filter((journey) => journey.first), [review]);
+
+    /* airlines of this trip (conditions.ffas = the ones that take a number) */
+    const ffAirlines = useMemo(() => {
+        const map = new Map(journeys.flatMap((j) => j.segments).map((s) => s?.fD?.aI).filter((a) => a?.code).map((a) => [a.code, a]));
+        const allowed = Array.isArray(review?.conditions?.ffas) ? review.conditions.ffas : [];
+        const list = [...map.values()];
+        const matching = list.filter((a) => allowed.includes(a.code));
+        return matching.length ? matching : list;
+    }, [journeys, review]);
 
     const firstTravel = String(journeys[0]?.first?.dt || '').slice(0, 10);
     const lastTravel = String(journeys[journeys.length - 1]?.last?.at || '').slice(0, 10);
@@ -329,8 +356,11 @@ function TravellerForm({ flow }) {
                 nationality: req.passport ? p.nationality : p.nationality || 'IN',
                 pan: req.pan && index === 0 ? p.pan.trim().toUpperCase() : '',
                 documentId: req.documentId && p.type !== 'INFANT' ? p.documentId.trim() : '',
+                ffNumber: p.type !== 'INFANT' ? p.ffNumber || '' : '',
+                ffAirline: p.type !== 'INFANT' && p.ffNumber ? p.ffAirline || ffAirlines[0]?.code || '' : '',
                 isLead: index === 0,
             })),
+            notes: notes.trim().slice(0, 500),
             contact: { email: contact.email.trim(), mobile, countryCode: contact.countryCode },
             gstInfo: gst.enabled || req.gstRequired
                 ? {
@@ -393,7 +423,7 @@ function TravellerForm({ flow }) {
                 FLOW_KEY,
                 JSON.stringify(buildFlow({
                     payment: { ...(flow.payment || {}), status: 'PENDING' },
-                    booking: { ...(flow.booking || {}), status: 'NOT_STARTED' },
+                    booking: { status: 'NOT_STARTED' },
                     seatSelection: flow.seatSelection || null,
                 }))
             );
@@ -429,6 +459,7 @@ function TravellerForm({ flow }) {
             <div className="pd-container pd-layout">
                 <section className="pd-main" onBlur={persist}>
                     <div className="pd-page-head">
+                        <InstructionsButton type="flight" align />
                         <h1>Traveller details</h1>
                         <p>Enter names exactly as they appear on the {req.passport ? 'passport' : 'government-issued photo ID'}.</p>
                     </div>
@@ -476,7 +507,6 @@ function TravellerForm({ flow }) {
                             <article className="pd-card pd-traveller" key={p.id}>
                                 <div className="pd-traveller-head">
                                     <strong>{label}</strong>
-                                    {index === 0 && <span className="pd-badge">Lead traveller</span>}
                                     <small>
                                         {p.type === 'ADULT' && '12+ years'}
                                         {p.type === 'CHILD' && '2–11 years'}
@@ -568,13 +598,32 @@ function TravellerForm({ flow }) {
                                     )}
 
                                     {req.pan && index === 0 && (
-                                        <Field label="PAN" error={e('pan')} hint="Required once per booking, for the lead traveller">
+                                        <Field label="PAN" error={e('pan')} hint="Required once per booking, for Adult 1">
                                             <input
                                                 value={p.pan}
                                                 maxLength={10}
                                                 placeholder="ABCDE1234F"
                                                 onChange={(event) => updatePassenger(index, 'pan', event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                                             />
+                                        </Field>
+                                    )}
+
+                                    {p.type !== 'INFANT' && (
+                                        <Field label="Frequent flyer number" optional error={e('ffNumber')} hint="Sent to the airline with your booking. An invalid number may stop the fare check; then remove it and continue.">
+                                            <div className="pd-phone">
+                                                <select
+                                                    aria-label="Frequent flyer airline"
+                                                    value={p.ffAirline || ffAirlines[0]?.code || ''}
+                                                    onChange={(event) => updatePassenger(index, 'ffAirline', event.target.value)}
+                                                >
+                                                    {ffAirlines.map((airline) => <option key={airline.code} value={airline.code}>{airline.code}</option>)}
+                                                </select>
+                                                <input
+                                                    value={p.ffNumber || ''}
+                                                    maxLength={20}
+                                                    onChange={(event) => updatePassenger(index, 'ffNumber', event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                                                />
+                                            </div>
                                         </Field>
                                     )}
 
@@ -703,6 +752,18 @@ function TravellerForm({ flow }) {
                         </section>
                     )}
 
+                    {/* NOTES */}
+                    <section className="pd-card">
+                        <Field label="Notes" optional wide hint="Read by our team after booking (airlines do not receive notes automatically). Requests are not guaranteed.">
+                            <textarea rows={3} maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} className="bc bc-textarea" />
+                        </Field>
+                    </section>
+
+                    <details className="pd-card">
+                        <summary style={{ fontWeight: 700, cursor: 'pointer' }}>Terms &amp; conditions</summary>
+                        <div style={{ marginTop: 10 }}><TermsList type="flight" /></div>
+                    </details>
+
                     <p className="pd-note">
                         By continuing, you agree to the fare rules and airline conditions of carriage. Name changes are not allowed after the ticket is issued.
                     </p>
@@ -713,7 +774,7 @@ function TravellerForm({ flow }) {
                     <section className="pd-card">
                         <h2>Fare summary</h2>
                         <div className="pd-fare-row"><span>Base fare</span><strong>{money(fare.BF)}</strong></div>
-                        <div className="pd-fare-row"><span>Taxes &amp; fees</span><strong>{money(fare.TAF)}</strong></div>
+                        <div className="pd-fare-row"><span>GST &amp; other taxes</span><strong>{money(total - Number(fare.BF || 0))}</strong></div>
                         <div className="pd-fare-total">
                             <div><strong>Total amount</strong><small>Inclusive of all taxes</small></div>
                             <strong>{money(total)}</strong>

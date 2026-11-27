@@ -6,6 +6,7 @@ import toast, { Toaster } from 'react-hot-toast';
 
 import './seat-selection.css';
 import flightService from '@/app/services/flightBookingService';
+import FlightFinalReview from '../FlightFinalReview';
 import BookingTopBar, { getSessionExpiry, useSessionTimer } from '../BookingTopBar';
 
 /* =========================================================
@@ -267,7 +268,6 @@ function AddOnsForm({ flow }) {
     const [segmentKey, setSegmentKey] = useState(segments[0]?.key || null);
     const [activePax, setActivePax] = useState(seatPassengers[0]?.index ?? 0);
     const [payment, setPayment] = useState(null);
-    const [acceptTerms, setAcceptTerms] = useState(false);
     const [busy, setBusy] = useState(false);
 
     const activeTab = tabs.includes(tab) ? tab : tabs[0] || null;
@@ -469,6 +469,7 @@ function AddOnsForm({ flow }) {
                     gstInfo: current.gstInfo || null,
                     emergencyContact: current.emergencyContact || null,
                     addOns: items,
+                    notes: current.notes || '',
                 },
             });
 
@@ -499,6 +500,7 @@ function AddOnsForm({ flow }) {
             }
 
             setPayment({ bookingId: booking.id, amount, breakup: result?.data?.amountBreakup });
+            window.scrollTo({ top: 0 });
         } catch (error) {
             const message = error?.message || 'Unable to confirm your booking.';
             if (/token|unauthor/i.test(message)) {
@@ -514,10 +516,6 @@ function AddOnsForm({ flow }) {
 
     const handlePay = async () => {
         if (!payment?.bookingId || busy) return;
-        if (!acceptTerms) {
-            toast.error('Please accept the fare rules and terms to continue.');
-            return;
-        }
 
         try {
             setBusy(true);
@@ -830,18 +828,33 @@ function AddOnsForm({ flow }) {
     return (
         <>
             <BookingTopBar
-                step={2}
-                onBack={() => router.push('/flights/passenger-details')}
-                backLabel="Travellers"
+                step={payment ? 3 : 2}
+                onBack={() => (payment ? setPayment(null) : router.push('/flights/passenger-details'))}
+                backLabel={payment ? 'Seats & meals' : 'Travellers'}
                 secondsLeft={secondsLeft}
-                total={total}
+                total={payment ? payment.amount : total}
                 totalLabel="Total"
                 continueLabel={busy && !payment ? 'Please wait…' : addOns.length ? 'Continue' : 'Skip & continue'}
-                onContinue={handleContinue}
+                onContinue={payment ? null : handleContinue}
                 continueDisabled={busy || sessionExpired}
             />
 
-            <div className="ss-container ss-layout">
+            {/* FINAL REVIEW (amount confirmed by the server) */}
+            {payment && (
+                <FlightFinalReview
+                    flow={flow}
+                    trips={getTrips(review)}
+                    addOns={addOns}
+                    payment={payment}
+                    busy={busy || sessionExpired}
+                    secondsLeft={secondsLeft}
+                    onBack={() => setPayment(null)}
+                    onEditTravellers={() => router.push('/flights/passenger-details')}
+                    onPay={handlePay}
+                />
+            )}
+
+            {!payment && <div className="ss-container ss-layout">
                 <section className="ss-main">
                     <div className="ss-head">
                         <h1>Seats, meals &amp; add-ons</h1>
@@ -949,43 +962,7 @@ function AddOnsForm({ flow }) {
                         )}
                     </section>
                 </aside>
-            </div>
-
-            {/* PAYMENT SUMMARY (amount confirmed by the server) */}
-            {payment && (
-                <div className="ss-modal" role="dialog" aria-modal="true">
-                    <div className="ss-modal-card">
-                        <h3>Review &amp; pay</h3>
-                        <div className="ss-fare-row"><span>Flight fare</span><strong>{money(payment.breakup?.fare ?? fare)}</strong></div>
-                        {Number(payment.breakup?.addOns) > 0 && (
-                            <div className="ss-fare-row"><span>Seats, meals &amp; add-ons</span><strong>{money(payment.breakup.addOns)}</strong></div>
-                        )}
-                        <div className="ss-fare-total">
-                            <div><strong>Amount payable</strong><small>Inclusive of all taxes</small></div>
-                            <strong>{money(payment.amount)}</strong>
-                        </div>
-
-                        <label className="ss-terms">
-                            <input type="checkbox" checked={acceptTerms} onChange={(event) => setAcceptTerms(event.target.checked)} />
-                            <span>
-                                I have read and accept the fare rules, the{' '}
-                                <a href="/terms" target="_blank" rel="noopener noreferrer">terms of use</a> and the{' '}
-                                <a href="/cancellation" target="_blank" rel="noopener noreferrer">cancellation &amp; refund policy</a>.
-                            </span>
-                        </label>
-
-                        <div className="ss-modal-actions">
-                            <button type="button" className="ss-btn ss-btn-outline" disabled={busy} onClick={() => setPayment(null)}>
-                                Back
-                            </button>
-                            <button type="button" className="ss-btn" disabled={busy || !acceptTerms} onClick={handlePay}>
-                                {busy ? 'Redirecting…' : `Pay ${money(payment.amount)} securely`}
-                            </button>
-                        </div>
-                        <p className="ss-secure">🔒 You will be redirected to the secure ICICI payment page.</p>
-                    </div>
-                </div>
-            )}
+            </div>}
 
             {sessionExpired && (
                 <div className="ss-modal" role="dialog" aria-modal="true">

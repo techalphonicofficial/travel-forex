@@ -10,6 +10,8 @@ import HotelFilters, { DEFAULT_HOTEL_FILTERS } from './HotelFilters';
 import TripJackHotelCard from './TripJackHotelCard';
 import { useStickyHeaderOffset } from '../flights/BookingTopBar';
 import SelectionShareBar from '@/components/share/SelectionShareBar';
+import { InstructionsButton, PriceDisclaimer, PriceNote, disclaimerSeen, markDisclaimerSeen } from '@/components/booking/BookingContent';
+import { guestText } from '@/utils/paxText';
 import {
     RESULTS_KEY,
     memorySearchResults,
@@ -18,6 +20,7 @@ import {
     freeCancellationUntil,
     guestCount,
     isFreeCancellation,
+    isGstApplicable,
     mealLabel,
     money,
     nightsBetween,
@@ -38,7 +41,7 @@ const buildHotelShareText = (hotels, search) => {
     const roomCount = (search.rooms || []).length || 1;
     const lines = [
         `Hotel options in ${titleCase(search.destination?.cityName) || 'your destination'}`,
-        `${formatDate(search.checkIn)} – ${formatDate(search.checkOut)} · ${nights} night${nights > 1 ? 's' : ''} · ${roomCount} room${roomCount > 1 ? 's' : ''}, ${guests.adults + guests.children} guest${guests.adults + guests.children > 1 ? 's' : ''}`,
+        `${formatDate(search.checkIn)} – ${formatDate(search.checkOut)} · ${nights} night${nights > 1 ? 's' : ''} · ${guestText(search.rooms || [])}`,
         '',
     ];
     hotels.forEach((hotel, index) => {
@@ -49,7 +52,7 @@ const buildHotelShareText = (hotels, search) => {
         const place = hotel.address?.locality || hotel.address?.city;
         lines.push(`${index + 1}) ${hotel.name}${stars ? ` ${'★'.repeat(stars)}` : ''}${place ? ` – ${titleCase(place)}` : ''}`);
         if (option) {
-            lines.push(`   ${roomNames(option)} · ${mealLabel(option.mealBasis)} · ${isFreeCancellation(option) ? `Free cancellation${until ? ` till ${formatDate(until)}` : ''}` : 'Non-refundable'}`);
+            lines.push(`   ${roomNames(option)} · ${mealLabel(option.mealBasis)} · ${isFreeCancellation(option) ? `No hotel cancellation charge${until ? ` till ${formatDate(until)}` : ''}` : 'Non-refundable'}`);
             lines.push(`   ${money(total)} total (${money(total / nights)} per night), taxes included`);
         }
         if (hotel.coordinates?.lat) lines.push(`   Map: https://maps.google.com/?q=${hotel.coordinates.lat},${hotel.coordinates.long}`);
@@ -123,6 +126,9 @@ export default function TripJackHotelsClient() {
     const [landingPreset, setLandingPreset] = useState(null);
     // hotels picked to send on WhatsApp / email
     const [pickedIds, setPickedIds] = useState([]);
+    // hotel waiting for the price pop-up
+    const [disclaimerFor, setDisclaimerFor] = useState(null);
+    const noticeKey = results?.search ? `hotel:${JSON.stringify({ d: results.search.destination?.cityRegionId || results.search.destination?.label, i: results.search.checkIn, o: results.search.checkOut, r: results.search.rooms })}` : '';
 
     const search = results?.search || null;
     const hotels = useMemo(() => results?.hotels || [], [results]);
@@ -148,9 +154,10 @@ export default function TripJackHotelsClient() {
             })),
             stars,
             refund: [
-                { value: 'REFUNDABLE', label: 'Refundable (free cancellation)', count: hotels.filter((hotel) => hotel.options.some(isFreeCancellation)).length },
+                { value: 'REFUNDABLE', label: 'Refundable (no hotel charge)', count: hotels.filter((hotel) => hotel.options.some(isFreeCancellation)).length },
                 { value: 'NON_REFUNDABLE', label: 'Non-refundable', count: hotels.filter((hotel) => hotel.options.some((o) => !isFreeCancellation(o))).length },
             ],
+            gst: [{ value: 'GST', label: 'GST applicable', count: hotels.filter((hotel) => hotel.options.some(isGstApplicable)).length }],
             meals: count(hotels.flatMap((hotel) => [...new Set(hotel.options.map((o) => mealLabel(o.mealBasis)))])),
             propertyTypes: count(hotels.map((hotel) => hotel.propertyType)),
             localities: count(hotels.map((hotel) => hotel.address?.locality)),
@@ -171,6 +178,7 @@ export default function TripJackHotelsClient() {
                 const options = sortOptions(hotel.options).filter((option) =>
                     (!f.meals.length || f.meals.includes(mealLabel(option.mealBasis))) &&
                     (!f.refund.length || f.refund.includes(isFreeCancellation(option) ? 'REFUNDABLE' : 'NON_REFUNDABLE')) &&
+                    (!f.gst.length || isGstApplicable(option)) &&
                     (!buckets.length || buckets.some((bucket) => inBucket(perNight(option), bucket))) &&
                     (f.minPrice === '' || perNight(option) >= Number(f.minPrice)) &&
                     (f.maxPrice === '' || perNight(option) <= Number(f.maxPrice))
@@ -204,6 +212,7 @@ export default function TripJackHotelsClient() {
         ...filters.priceBuckets.map((value) => ({ key: 'priceBuckets', value, label: PRICE_BUCKETS.find((b) => b.value === value)?.label })),
         ...filters.stars.map((value) => ({ key: 'stars', value, label: `${value}★` })),
         ...filters.refund.map((value) => ({ key: 'refund', value, label: value === 'REFUNDABLE' ? 'Refundable' : 'Non-refundable' })),
+        ...filters.gst.map((value) => ({ key: 'gst', value, label: 'GST applicable' })),
         ...filters.meals.map((value) => ({ key: 'meals', value, label: value })),
         ...filters.propertyTypes.map((value) => ({ key: 'propertyTypes', value, label: value })),
         ...filters.localities.map((value) => ({ key: 'localities', value, label: value })),
@@ -281,7 +290,7 @@ export default function TripJackHotelsClient() {
             <main className="hb-page">
                 <section className="hb-hero">
                     <div className="hb-container">
-                        <p>Compare live prices across hotels, resorts and homestays. Free cancellation on many stays.</p>
+                        <p>Compare live prices across hotels, resorts and homestays. No hotel cancellation charge on many stays.</p>
                     </div>
                 </section>
                 <div className="hb-container hb-search-wrap">
@@ -313,7 +322,7 @@ export default function TripJackHotelsClient() {
                         </div>
                         <div>
                             <small>Rooms & guests</small>
-                            <strong>{search.rooms.length} room{search.rooms.length > 1 ? 's' : ''}, {totals.adults + totals.children} guest{totals.adults + totals.children > 1 ? 's' : ''}</strong>
+                            <strong>{guestText(search.rooms)}</strong>
                         </div>
                         <button type="button" className="hb-modify" onClick={() => setModifyOpen((value) => !value)}>
                             {modifyOpen ? 'Close' : 'Modify search'}
@@ -341,6 +350,8 @@ export default function TripJackHotelsClient() {
                 />
 
                 <section className="hb-content">
+                    <InstructionsButton type="hotel" align />
+                    <PriceNote type="hotel" />
                     <div className="hb-toolbar">
                         <div className="hb-count">
                             <b>{filtered.length}</b> of {hotels.length} properties in {search.destination?.cityName}
@@ -390,7 +401,7 @@ export default function TripJackHotelsClient() {
                                     key={hotel.hotelId}
                                     hotel={hotel}
                                     search={search}
-                                    onSelect={openHotel}
+                                    onSelect={(hotel) => (disclaimerSeen(noticeKey) ? openHotel(hotel) : setDisclaimerFor(hotel))}
                                     picked={pickedIds.includes(String(hotel.hotelId))}
                                     onTogglePick={togglePick}
                                 />
@@ -404,6 +415,19 @@ export default function TripJackHotelsClient() {
                     )}
                 </section>
             </div>
+
+            {disclaimerFor && (
+                <PriceDisclaimer
+                    type="hotel"
+                    onClose={() => setDisclaimerFor(null)}
+                    onContinue={() => {
+                        const hotel = disclaimerFor;
+                        markDisclaimerSeen(noticeKey);
+                        setDisclaimerFor(null);
+                        openHotel(hotel);
+                    }}
+                />
+            )}
 
             {/* SHARE PICKED HOTELS */}
             <SelectionShareBar

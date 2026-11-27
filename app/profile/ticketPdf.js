@@ -603,7 +603,7 @@ export const createFlightTicketPdf = ({
     const top = k.y;
     const rows = [
         fare.base != null && ["Base fare", money(fare.base)],
-        fare.taxes != null && ["Taxes & fees", money(fare.taxes)],
+        fare.taxes != null && ["GST & other taxes", money(fare.taxes)],
         fare.seats > 0 && ["Seats", money(fare.seats)],
         fare.extras > 0 && ["Meals & baggage", money(fare.extras)],
     ].filter(Boolean);
@@ -638,7 +638,8 @@ export const createFlightTicketPdf = ({
             points: [
                 "Baggage allowance is per passenger as shown above. Extra baggage bought at the airport costs more.",
                 "Flight timings and terminals can change. Please check the flight status with the airline before leaving for the airport.",
-                "Cancellation and date-change charges apply as per the airline fare rules, plus our service fee.",
+                "Cancellation and date-change charges apply as per the airline fare rules.",
+                "Booking charges and GST on them, if any, are non-refundable if you cancel.",
                 "If you miss the flight (no-show), only the refundable taxes can be claimed.",
             ],
         },
@@ -657,7 +658,7 @@ export const createFlightTicketPdf = ({
 
 export const createHotelVoucherPdf = ({
     brand, booking, hotelInfo, guests, amount, breakup, penalties, inclusions, policyBlocks,
-    minCheckInAge, directionsUrl, paymentOk,
+    directionsUrl, paymentOk,
 }) => {
     const ref = booking.booking_reference || "-";
     const k = createKit({ brand, docTitle: "Hotel Voucher", reference: ref });
@@ -782,7 +783,7 @@ export const createHotelVoucherPdf = ({
     const box = k.amounts(
         [
             ["Room charges", money(breakup.base ?? amount)],
-            Number(breakup.taxes) > 0 && ["Taxes & fees", money(breakup.taxes)],
+            Number(breakup.taxes) > 0 && ["GST & other taxes", money(breakup.taxes)],
             Number(breakup.discount) > 0 && ["Discount", `- ${money(breakup.discount)}`, C.green],
         ].filter(Boolean),
         paymentOk ? "Total paid" : "Total",
@@ -806,7 +807,7 @@ export const createHotelVoucherPdf = ({
             ],
             penalties.map((p) => [
                 `${fmtDateTime(p.from)}  -  ${fmtDateTime(p.to)}`,
-                Number(p.amount) === 0 ? { text: "Free cancellation", bold: true, color: C.green } : { text: money(p.amount), bold: true },
+                Number(p.amount) === 0 ? { text: "No hotel charge", bold: true, color: C.green } : { text: money(p.amount), bold: true },
             ])
         );
     } else {
@@ -821,10 +822,10 @@ export const createHotelVoucherPdf = ({
     k.section("Important information");
     const rules = [
         "Show this voucher (printed or on your phone) and a valid government photo ID for every guest at check-in.",
-        minCheckInAge && `Minimum check-in age is ${minCheckInAge} years.`,
         "Foreign nationals must carry a passport and a valid visa.",
         "Early check-in and late check-out depend on availability and may be charged by the hotel.",
         "The hotel may ask for a refundable security deposit at check-in.",
+        "Booking charges and GST on them, if any, are non-refundable if you cancel.",
         "Extra charges (food, minibar, laundry, transfers) are payable directly at the hotel.",
     ].filter(Boolean);
     const half = Math.ceil(rules.length / 2);

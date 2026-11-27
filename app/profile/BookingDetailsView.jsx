@@ -1,10 +1,11 @@
 'use client';
 
+import { paxParts } from '@/utils/paxText';
 import React, { useState } from "react";
 import Link from "next/link";
 
 import "./booking-details.css";
-import { policySections, splitInclusions, toReadable } from "@/app/tripjack-hotels/hotelUtils";
+import { policySections, splitInclusions, toReadable, withoutHidden } from "@/app/tripjack-hotels/hotelUtils";
 import { createFlightTicketPdf, createHotelVoucherPdf, loadBrand } from "./ticketPdf";
 
 /* ======================================================================
@@ -416,7 +417,6 @@ export default function BookingDetailsView({ booking, embedded = false }) {
                     penalties,
                     inclusions,
                     policyBlocks: hotelPolicyBlocks,
-                    minCheckInAge: hs.hotel?.minCheckInAge || data.hotel?.minCheckInAge,
                     directionsUrl,
                     paymentOk,
                 })
@@ -438,7 +438,7 @@ export default function BookingDetailsView({ booking, embedded = false }) {
                     amount,
                     fare: {
                         base: fareDetail.BF,
-                        taxes: fareDetail.TAF,
+                        taxes: fareDetail.TF != null ? Number(fareDetail.TF) - Number(fareDetail.BF || 0) : fareDetail.TAF,
                         seats: seatTotal,
                         extras: addOnItems.reduce((sum, a) => sum + Number(a.amount || 0), 0),
                         txn: payment.merchantTxnNo,
@@ -520,7 +520,7 @@ export default function BookingDetailsView({ booking, embedded = false }) {
             ...(roomInclusions.notes.length ? [{ title: "Property information", groups: roomInclusions.notes }] : []),
             ...policySections(data.hotel || {}).map((section) => ({ title: section.title, groups: section.groups })),
             ...Object.entries(hs.instructions || {})
-                .map(([group, value]) => ({ title: label(String(group).toLowerCase()), groups: toReadable(value) }))
+                .map(([group, value]) => ({ title: label(String(group).toLowerCase()), groups: withoutHidden(toReadable(value)) }))
                 .filter((block) => block.groups.length),
         ]
         : [];
@@ -695,7 +695,7 @@ export default function BookingDetailsView({ booking, embedded = false }) {
                         {/* TRAVELLERS */}
                         {people.length > 0 && (
                             <section className="bd-card">
-                                <h2>{isHotel ? "Guests" : "Travellers"} ({people.length})</h2>
+                                <h2>{isHotel ? "Guests" : "Travellers"}: {paxParts(people.reduce((acc, p) => { const t = String(p.type || p.paxType || "ADULT").toUpperCase(); acc[t] = (acc[t] || 0) + 1; return acc; }, {})) || people.length}</h2>
                                 <div className="bd-table" role="table">
                                     <div className="bd-tr bd-th" role="row">
                                         <span>Name</span>
@@ -757,19 +757,19 @@ export default function BookingDetailsView({ booking, embedded = false }) {
                                                 {penalties.map((p, index) => (
                                                     <div className="bd-row" key={index}>
                                                         <span>{formatDate(p.from)} – {formatDate(p.to)}</span>
-                                                        <b className={Number(p.amount) === 0 ? "bd-text-success" : ""}>{Number(p.amount) === 0 ? "Free" : formatCurrency(p.amount)}</b>
+                                                        <b className={Number(p.amount) === 0 ? "bd-text-success" : ""}>{Number(p.amount) === 0 ? "No hotel charge" : formatCurrency(p.amount)}</b>
                                                     </div>
                                                 ))}
                                             </div>
                                         ) : (
                                             <p className="bd-muted">{hotelInfo.refundable === false ? "This booking is non-refundable." : "Cancellation charges apply as per the hotel policy."}</p>
                                         )}
+                                        <p className="bd-muted">Booking charges and GST on them, if any, are non-refundable if you cancel.</p>
                                         <p className="bd-muted">To cancel, contact our support team with your Booking ID.</p>
                                     </Collapse>
                                     <Collapse title="Check-in rules">
                                         <Points points={[
                                             `Check-in from ${hotelInfo.checkInFrom || "the hotel's standard time"}, check-out by ${hotelInfo.checkOutBy || "the hotel's standard time"}.`,
-                                            (hs.hotel?.minCheckInAge || data.hotel?.minCheckInAge) && `Minimum check-in age is ${hs.hotel?.minCheckInAge || data.hotel?.minCheckInAge} years.`,
                                             "Show this voucher (printed or on your phone) and a valid government photo ID for every guest at check-in.",
                                             "Foreign nationals must carry a passport and a valid visa.",
                                             "Early check-in and late check-out depend on availability and may be charged by the hotel.",
@@ -831,13 +831,13 @@ export default function BookingDetailsView({ booking, embedded = false }) {
                             {isHotel ? (
                                 <>
                                     <div className="bd-row"><span>Room charges</span><b>{formatCurrency(breakup.base ?? hotelPricing.basePrice ?? amount)}</b></div>
-                                    {Number(breakup.taxes) > 0 && <div className="bd-row"><span>Taxes & fees</span><b>{formatCurrency(breakup.taxes)}</b></div>}
+                                    {Number(breakup.taxes) > 0 && <div className="bd-row"><span>GST & other taxes</span><b>{formatCurrency(breakup.taxes)}</b></div>}
                                     {Number(breakup.discount) > 0 && <div className="bd-row"><span>Discount</span><b className="bd-text-success">− {formatCurrency(breakup.discount)}</b></div>}
                                 </>
                             ) : (
                                 <>
                                     {fareDetail.BF != null && <div className="bd-row"><span>Base fare</span><b>{formatCurrency(fareDetail.BF)}</b></div>}
-                                    {fareDetail.TAF != null && <div className="bd-row"><span>Taxes & fees</span><b>{formatCurrency(fareDetail.TAF)}</b></div>}
+                                    {fareDetail.TAF != null && <div className="bd-row"><span>GST & other taxes</span><b>{formatCurrency(fareDetail.TF != null ? Number(fareDetail.TF) - Number(fareDetail.BF || 0) : fareDetail.TAF)}</b></div>}
                                     {seatTotal > 0 && <div className="bd-row"><span>Seats</span><b>{formatCurrency(seatTotal)}</b></div>}
                                     {addOnItems.length > 0 && (
                                         <div className="bd-row"><span>Meals & baggage</span><b>{formatCurrency(addOnItems.reduce((sum, a) => sum + Number(a.amount || 0), 0))}</b></div>

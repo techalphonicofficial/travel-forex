@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 import './booking-topbar.css';
 
-export const BOOKING_STEPS = ['Review', 'Travellers', 'Seats & Meals', 'Payment'];
+export const BOOKING_STEPS = ['Flight details', 'Travellers', 'Seats & Meals', 'Review & Pay'];
 
 const money = (value) =>
     `₹${(Number(value) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;

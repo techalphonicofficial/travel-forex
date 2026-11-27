@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { PHONE_ERROR, isValidPhone } from '@/utils/phone';
 import toast from 'react-hot-toast';
-import { registerCustomer, getMediaUrl } from '@/utils/api';
+import { registerCustomer, verifyRegisterOtp, resendAuthOtp } from '@/utils/api';
+import OtpVerification from '../OtpVerification';
 
 const getLogoUrl = (logo) => {
   if (!logo) return '/logooo.png';
@@ -21,6 +22,8 @@ export default function RegisterPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [logo, setLogo] = useState(null);
+  // email OTP step: the account is created only after the code is verified
+  const [otpChallenge, setOtpChallenge] = useState(null);
   const { register, handleSubmit, watch, formState: { errors } } = useForm();
   const password = watch('password');
 
@@ -42,14 +45,23 @@ export default function RegisterPage() {
       });
   }, []);
 
+  const accountCreated = () => {
+    toast.success('Account created! Welcome to ITS TRAVELS AND TOURS!');
+    // Previous redirect kept for reference:
+    // setTimeout(() => router.push('/dashboard'), 1000);
+    setTimeout(() => router.push('/profile'), 1000);
+  };
+
   const onSubmit = async (data) => {
     setLoading(true);
     try {
-      await registerCustomer(data);
-      toast.success('Account created! Welcome to ITS TRAVELS AND TOURS!');
-      // Previous redirect kept for reference:
-      // setTimeout(() => router.push('/dashboard'), 1000);
-      setTimeout(() => router.push('/profile'), 1000);
+      const result = await registerCustomer(data);
+      if (result?.otpRequired) {
+        setOtpChallenge(result.data);
+        toast.success(result.message || 'We have sent a code to your email.');
+        return;
+      }
+      accountCreated();
     } catch (error) {
       const message = error.response?.data?.message || 'Registration failed. Please try again.';
       toast.error(message);
@@ -106,6 +118,23 @@ export default function RegisterPage() {
             )}
           </div>
 
+          {otpChallenge ? (
+            <OtpVerification
+              challenge={otpChallenge}
+              title="Verify your email"
+              submitLabel="Verify & create account"
+              onVerify={async (otp) => {
+                await verifyRegisterOtp({ challengeId: otpChallenge.challengeId, otp });
+                accountCreated();
+              }}
+              onResend={async () => {
+                const result = await resendAuthOtp({ challengeId: otpChallenge.challengeId, purpose: 'SIGNUP' });
+                toast.success(result.message || 'A new code has been sent.');
+                return result.data;
+              }}
+              onBack={() => setOtpChallenge(null)}
+            />
+          ) : (
           <form onSubmit={handleSubmit(onSubmit)}>
 
             <div style={{ display: 'flex', gap: 16, marginBottom: 20 }}>
@@ -271,6 +300,7 @@ export default function RegisterPage() {
               ) : 'Create account'}
             </button>
           </form>
+          )}
 
           <p style={{ textAlign: 'center', marginTop: 32, fontSize: 14, color: '#6b7280' }}>
             Already have an account? <Link href="/auth/login" style={{ fontWeight: 600, color: 'var(--color-primary)', textDecoration: 'none' }}>Sign in</Link>

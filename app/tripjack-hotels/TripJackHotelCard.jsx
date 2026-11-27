@@ -89,7 +89,7 @@ export default function TripJackHotelCard({ hotel, search, onSelect, picked = fa
                             </span>
                             {freeCancel ? (
                                 <span className="hb-tag success">
-                                    ✓ Free cancellation{freeUntil ? ` till ${formatDate(freeUntil, { day: '2-digit', month: 'short' })}` : ''}
+                                    ✓ No hotel cancellation charge{freeUntil ? ` till ${formatDate(freeUntil, { day: '2-digit', month: 'short' })}` : ''}
                                 </span>
                             ) : (
                                 <span className="hb-tag danger">Non-refundable</span>

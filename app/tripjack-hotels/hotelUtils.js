@@ -8,7 +8,7 @@ export const RESULTS_KEY = 'tripjack_hotel_search_results';
 export const SELECTED_HOTEL_KEY = 'tripjack_selected_hotel';
 export const BOOKING_CONTEXT_KEY = 'tripjack_booking_context';
 
-export const HOTEL_STEPS = ['Select room', 'Guest details', 'Payment'];
+export const HOTEL_STEPS = ['Select room', 'Guest details', 'Review & Pay'];
 export const INDIA_NATIONALITY = '106';
 
 export const money = (value, currency = 'INR') => {
@@ -312,15 +312,30 @@ const POLICY_TITLES = {
 /* hotel policies (except check-in times) -> [{ key, title, groups }] */
 export const policySections = (hotel) =>
     Object.entries(hotel?.policies || {})
-        .filter(([key]) => key !== 'checkInCheckOut')
+        .filter(([key]) => !['checkInCheckOut', 'optional_fees'].includes(key) && !/min.*age/i.test(key))
         .map(([key, value]) => {
             const title = POLICY_TITLES[key] || humanizeKey(key);
             const sameAsTitle = (label) => !label || label.toLowerCase().replace(/\s/g, '') === key.replace(/_/g, '').toLowerCase()
                 || label.toLowerCase() === title.toLowerCase();
-            const groups = toReadable(value).map((group) => ({ ...group, label: sameAsTitle(group.label) ? '' : group.label }));
+            const groups = withoutHidden(toReadable(value))
+                .filter((group) => !/^optional( fees)?$/i.test(String(group.label).trim()) && !/\bage\b/i.test(group.label))
+                .map((group) => ({ ...group, label: sameAsTitle(group.label) ? '' : group.label }));
             return { key, title, groups };
         })
         .filter((section) => section.groups.length);
+
+// lines customers do not need: minimum check-in age, front desk greeting
+const HIDDEN_LINE = /front desk[^.]*greet|minimum[^.]*\bage\b|\bage\b[^.]*(check-?in|minimum)|check-?in age/i;
+export const withoutHidden = (groups) =>
+    groups
+        .map((group) => ({ ...group, points: group.points.filter((point) => !HIDDEN_LINE.test(point)) }))
+        .filter((group) => group.points.length);
+
+/* room option on which GST can be claimed */
+export const isGstApplicable = (option) => {
+    const type = String(option?.compliance?.gstType || '').trim().toUpperCase();
+    return Boolean(type) && type !== 'NA';
+};
 
 const DESCRIPTION_TITLES = {
     headline: 'Highlights',
@@ -466,5 +481,8 @@ export const splitInclusions = (inclusions = []) => {
         if (same) same.points.push(...group.points);
         else merged.push({ label, points: [...group.points] });
     });
-    return { perks: [...new Set(perks.filter(Boolean))], notes: merged };
+    return {
+        perks: [...new Set(perks.filter(Boolean))],
+        notes: withoutHidden(merged).filter((group) => group.label !== 'Optional fees'),
+    };
 };

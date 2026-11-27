@@ -1,14 +1,18 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import toast, { Toaster } from 'react-hot-toast';
 
 import '../hotels-booking.css';
+import { fillContact, getLoginContact } from '@/utils/loginContact';
 import hotelService from '../../services/hotelService';
 import BookingTopBar from '../../flights/BookingTopBar';
 import { Stars } from '../TripJackHotelCard';
 import { CancellationTable } from '../HotelDetails';
+import HotelFinalReview from '../HotelFinalReview';
+import { InstructionsButton, TermsList } from '@/components/booking/BookingContent';
+import { paxParts } from '@/utils/paxText';
 import { Collapse, Points, PolicySections } from '../HotelInfo';
 import {
     BOOKING_CONTEXT_KEY,
@@ -17,6 +21,7 @@ import {
     formatDateTime,
     freeCancellationUntil,
     isFreeCancellation,
+    isGstApplicable,
     mealLabel,
     money,
     nightsBetween,
@@ -77,27 +82,31 @@ function GuestForm({ context }) {
     const previousTotal = Number(selectedOption?.pricing?.totalPrice || 0);
     const priceDiff = previousTotal ? Math.round(total - previousTotal) : 0;
     const checkTimes = hotel.policies?.checkInCheckOut || {};
-    const gstApplicable = compliance.gstType && compliance.gstType !== 'NA';
+    const gstApplicable = isGstApplicable(option);
 
-    const auth = useMemo(() => {
-        try {
-            return JSON.parse(localStorage.getItem('wl_auth') || 'null');
-        } catch {
-            return null;
-        }
-    }, []);
     const draft = useMemo(() => readSession(DRAFT_KEY) || {}, []);
 
     const [guests, setGuests] = useState(() => buildGuests(option, search.rooms, draft.guests || []));
     const [contact, setContact] = useState(() => ({
-        email: draft.contact?.email || auth?.email || '',
-        mobile: draft.contact?.mobile || String(auth?.phone || auth?.mobile || '').replace(/\D/g, '').slice(-10),
+        email: draft.contact?.email || '',
+        mobile: draft.contact?.mobile || '',
         countryCode: draft.contact?.countryCode || '+91',
     }));
+
+    /* logged in: email and mobile from the account */
+    useEffect(() => {
+        let active = true;
+        getLoginContact(COUNTRY_CODES).then((login) => {
+            if (active && login) setContact((prev) => fillContact(prev, login));
+        });
+        return () => {
+            active = false;
+        };
+    }, []);
     const [gst, setGst] = useState(() => ({ enabled: false, gstNumber: '', registeredName: '', ...(draft.gst || {}) }));
     const [submitted, setSubmitted] = useState(false);
     const [summaryOpen, setSummaryOpen] = useState(false);
-    const [acceptTerms, setAcceptTerms] = useState(false);
+    const [specialRequest, setSpecialRequest] = useState(() => draft.specialRequest || '');
     const [paying, setPaying] = useState(false);
     const [priceUpdate, setPriceUpdate] = useState(null);
 
@@ -138,7 +147,7 @@ function GuestForm({ context }) {
 
     const saveDraft = () => {
         try {
-            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ guests, contact, gst }));
+            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ guests, contact, gst, specialRequest }));
         } catch {
             /* ignore */
         }
@@ -162,6 +171,7 @@ function GuestForm({ context }) {
             return;
         }
         setSummaryOpen(true);
+        window.scrollTo({ top: 0 });
     };
 
     /* ---------- pay ---------- */
@@ -176,10 +186,6 @@ function GuestForm({ context }) {
 
     const handlePay = async () => {
         if (paying) return;
-        if (!acceptTerms) {
-            toast.error('Please accept the hotel policies and terms.');
-            return;
-        }
         setPaying(true);
 
         const lead = guests[0] || {};
@@ -195,7 +201,6 @@ function GuestForm({ context }) {
                 checkInFrom: checkTimes.checkin_from || null,
                 checkOutBy: checkTimes.checkout_from || null,
                 // shown on the customer's booking page / voucher
-                minCheckInAge: checkTimes.checkin_min_age || null,
                 coordinates: hotel.coordinates || null,
                 policies: hotel.policies || null,
             },
@@ -229,7 +234,9 @@ function GuestForm({ context }) {
                 countryCode: contact.countryCode,
             },
             countryCode: contact.countryCode,
-            ...(gst.enabled && { gstInfo: { gstNumber: gst.gstNumber.trim().toUpperCase(), registeredName: gst.registeredName.trim() } }),
+            specialRequest: specialRequest.trim().slice(0, 300),
+            // sent to the hotel only when it supports GST claims; else kept for our records
+            ...(gst.enabled && { [gstApplicable ? 'gstInfo' : 'gstDetails']: { gstNumber: gst.gstNumber.trim().toUpperCase(), registeredName: gst.registeredName.trim() } }),
         };
 
         try {
@@ -279,21 +286,45 @@ function GuestForm({ context }) {
     return (
         <>
             <BookingTopBar
-                step={1}
+                step={summaryOpen ? 2 : 1}
                 steps={HOTEL_STEPS}
                 onBack={() => {
                     saveDraft();
+                    if (summaryOpen) {
+                        setSummaryOpen(false);
+                        return;
+                    }
                     router.push('/hotel-booking/details');
                 }}
-                backLabel="Rooms"
+                backLabel={summaryOpen ? 'Guest details' : 'Rooms'}
                 total={total}
                 totalLabel={`Total · ${nights} night${nights > 1 ? 's' : ''}`}
                 continueLabel="Continue"
-                onContinue={handleContinue}
+                onContinue={summaryOpen ? null : handleContinue}
                 continueDisabled={paying}
             />
 
-            <div className="hb-container hb-guest-layout">
+            {summaryOpen && (
+                <HotelFinalReview
+                    hotel={hotel}
+                    search={search}
+                    option={option}
+                    guests={guests}
+                    contact={contact}
+                    gst={gst}
+                    specialRequest={specialRequest.trim()}
+                    nights={nights}
+                    total={total}
+                    taxes={taxes}
+                    checkTimes={checkTimes}
+                    busy={paying}
+                    onBack={() => setSummaryOpen(false)}
+                    onChangeRoom={() => router.push('/hotel-booking/details')}
+                    onPay={handlePay}
+                />
+            )}
+
+            {!summaryOpen && <div className="hb-container hb-guest-layout">
                 <section className="hb-guest-main" onBlur={saveDraft}>
                     {/* HOTEL */}
                     <div className="hb-card-box hb-hotel-mini">
@@ -327,13 +358,13 @@ function GuestForm({ context }) {
                         {(option.roomInfo || []).map((room, i) => (
                             <div className="hb-row" key={i}>
                                 <span><b>Room {i + 1}:</b> {room.name}</span>
-                                <span className="hb-muted">{room.adults} adult{room.adults > 1 ? 's' : ''}{room.children ? `, ${room.children} child${room.children > 1 ? 'ren' : ''}` : ''}</span>
+                                <span className="hb-muted">{paxParts({ adults: room.adults, children: room.children })}</span>
                             </div>
                         ))}
                         <div className="hb-tags" style={{ margin: '8px 0' }}>
                             <span className="hb-tag info">🍽 {mealLabel(option.mealBasis)}</span>
                             {free ? (
-                                <span className="hb-tag success">✓ Free cancellation{until ? ` till ${formatDateTime(until)}` : ''}</span>
+                                <span className="hb-tag success">✓ No hotel cancellation charge{until ? ` till ${formatDateTime(until)}` : ''}</span>
                             ) : (
                                 <span className="hb-tag danger">Non-refundable</span>
                             )}
@@ -343,7 +374,7 @@ function GuestForm({ context }) {
                         </div>
                         <Collapse
                             title="Cancellation policy"
-                            hint={free ? `Free till ${formatDateTime(until) || 'deadline'}` : 'Non-refundable'}
+                            hint={free ? `No hotel charge till ${formatDateTime(until) || 'deadline'}` : 'Non-refundable'}
                         >
                             <CancellationTable option={option} />
                         </Collapse>
@@ -361,6 +392,7 @@ function GuestForm({ context }) {
 
                     {/* GUESTS */}
                     <div className="hb-card-box">
+                        <InstructionsButton type="hotel" align />
                         <h2>Guest details</h2>
                         <p className="hb-muted hb-small" style={{ marginTop: -6 }}>
                             Enter names exactly as on a government photo ID. The lead guest must check in.
@@ -436,11 +468,12 @@ function GuestForm({ context }) {
                             </Input>
                         </div>
 
-                        {gstApplicable && (
+                        <h2 style={{ marginTop: 18 }}>GST details</h2>
+                        {(
                             <>
                                 <label className="hb-terms">
                                     <input type="checkbox" checked={gst.enabled} onChange={(event) => setGst((prev) => ({ ...prev, enabled: event.target.checked }))} />
-                                    <span><b>I have a GST number</b> (optional) — claim GST credit on this booking</span>
+                                    <span><b>I have a GST number</b> (optional){gstApplicable ? ' — claim GST credit on this booking' : ' — this hotel does not offer GST credit; details are kept for our records'}</span>
                                 </label>
                                 {gst.enabled && (
                                     <div className="hb-grid wide" style={{ marginTop: 10 }}>
@@ -456,6 +489,12 @@ function GuestForm({ context }) {
                         )}
                     </div>
 
+                    <div className="hb-card-box">
+                        <h2>Special request (if any)</h2>
+                        <textarea rows={3} maxLength={300} value={specialRequest} onChange={(event) => setSpecialRequest(event.target.value)} aria-label="Special request" className="bc bc-textarea" />
+                        <small className="hb-muted">Read by our team after booking and passed to the hotel. Requests depend on the hotel and are not guaranteed.</small>
+                    </div>
+
                     {/* IMPORTANT */}
                     <div className="hb-card-box">
                         <h2>Important information</h2>
@@ -463,7 +502,6 @@ function GuestForm({ context }) {
                             <Points
                                 points={[
                                     checkTimes.checkin_from && `Check-in from ${checkTimes.checkin_from}${checkTimes.checkout_from ? `, check-out by ${checkTimes.checkout_from}` : ''}.`,
-                                    checkTimes.checkin_min_age && `Minimum check-in age is ${checkTimes.checkin_min_age} years.`,
                                     'All guests must carry a valid government photo ID. Foreign nationals must carry a passport and valid visa.',
                                     compliance.panRequired && 'PAN of the lead guest is mandatory for this hotel as per government rules.',
                                     'Early check-in and late check-out are subject to availability and may be charged by the hotel.',
@@ -473,6 +511,7 @@ function GuestForm({ context }) {
                             />
                         </Collapse>
                         <PolicySections hotel={hotel} />
+                        <Collapse title="General terms & conditions"><TermsList type="hotel" /></Collapse>
                     </div>
                 </section>
 
@@ -481,7 +520,7 @@ function GuestForm({ context }) {
                     <section className="hb-card-box">
                         <h2>Price details</h2>
                         <div className="hb-row"><span>{(option.roomInfo || []).length} room{(option.roomInfo || []).length > 1 ? 's' : ''} × {nights} night{nights > 1 ? 's' : ''}</span><b>{money(pricing.basePrice ?? total)}</b></div>
-                        {taxes > 0 && <div className="hb-row"><span>Taxes & fees</span><b>{money(taxes)}</b></div>}
+                        {taxes > 0 && <div className="hb-row"><span>GST & other taxes</span><b>{money(taxes)}</b></div>}
                         {Number(pricing.discount) > 0 && <div className="hb-row" style={{ color: '#15803d' }}><span>Discount</span><b>− {money(pricing.discount)}</b></div>}
                         <div className="hb-total">
                             <div><strong>Total amount</strong><small>Inclusive of all taxes</small></div>
@@ -492,38 +531,7 @@ function GuestForm({ context }) {
                         </small>
                     </section>
                 </aside>
-            </div>
-
-            {/* PAYMENT SUMMARY */}
-            {summaryOpen && !priceUpdate && (
-                <div className="hb-modal" role="dialog" aria-modal="true">
-                    <div className="hb-modal-card">
-                        <h3>Review & pay</h3>
-                        <div className="hb-row"><span>{hotel.name}</span></div>
-                        <div className="hb-row"><span>{formatDate(search.checkIn)} – {formatDate(search.checkOut)}</span><b>{nights} night{nights > 1 ? 's' : ''}</b></div>
-                        <div className="hb-row"><span>Lead guest</span><b>{guests[0]?.title} {guests[0]?.firstName} {guests[0]?.lastName}</b></div>
-                        <div className="hb-total">
-                            <div><strong>Amount payable</strong><small>Final price is confirmed with the hotel before payment</small></div>
-                            <strong>{money(total)}</strong>
-                        </div>
-                        <label className="hb-terms">
-                            <input type="checkbox" checked={acceptTerms} onChange={(event) => setAcceptTerms(event.target.checked)} />
-                            <span>
-                                I accept the hotel’s cancellation policy, the{' '}
-                                <a href="/terms" target="_blank" rel="noopener noreferrer">terms of use</a> and the{' '}
-                                <a href="/cancellation" target="_blank" rel="noopener noreferrer">cancellation & refund policy</a>.
-                            </span>
-                        </label>
-                        <div className="hb-modal-actions">
-                            <button type="button" className="hb-btn hb-btn-outline" disabled={paying} onClick={() => setSummaryOpen(false)}>Back</button>
-                            <button type="button" className="hb-btn" disabled={paying || !acceptTerms} onClick={handlePay}>
-                                {paying ? 'Please wait…' : `Pay ${money(total)} securely`}
-                            </button>
-                        </div>
-                        <p className="hb-small" style={{ textAlign: 'center', marginTop: 8 }}>🔒 You will be redirected to the secure ICICI payment page.</p>
-                    </div>
-                </div>
-            )}
+            </div>}
 
             {/* PRICE CHANGED AT THE LAST MOMENT */}
             {priceUpdate && (
@@ -535,6 +543,7 @@ function GuestForm({ context }) {
                             <div><strong>New amount</strong><small>Was {money(total)}</small></div>
                             <strong>{money(priceUpdate.amount)}</strong>
                         </div>
+                        <p className="hb-muted hb-small" style={{ margin: '10px 0 0' }}>Booking charges and GST on them, if any, are non-refundable if you cancel.</p>
                         <div className="hb-modal-actions">
                             <button type="button" className="hb-btn hb-btn-outline" onClick={() => router.push('/hotel-booking/details')}>Choose another room</button>
                             <button

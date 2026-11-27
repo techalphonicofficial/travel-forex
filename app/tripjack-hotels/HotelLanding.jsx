@@ -1,5 +1,6 @@
 'use client';
 
+import { guestText } from '@/utils/paxText';
 import Link from 'next/link';
 import { useState, useSyncExternalStore } from 'react';
 
@@ -50,7 +51,7 @@ const BRANDS = ['Taj', 'ITC', 'The Oberoi', 'Marriott', 'Radisson', 'Hyatt', 'No
 const TRUST = [
     { icon: '🏨', title: '1 lakh+ hotels in India', text: 'Hotels, resorts, homestays and more, plus stays abroad.' },
     { icon: '🧾', title: 'Prices with taxes', text: 'The total you see includes taxes and fees.' },
-    { icon: '↩️', title: 'Free cancellation', text: 'On many rooms; the deadline is shown before you book.' },
+    { icon: '↩️', title: 'No hotel cancellation charge', text: 'On many rooms; the deadline is shown before you book.' },
     { icon: '🔒', title: 'Secure payment', text: 'Pay online through our bank payment gateway.' },
 ];
 
@@ -63,7 +64,7 @@ const STEPS = [
 const FAQ = [
     { q: 'Can I search by hotel name?', a: 'Yes. Type the hotel or chain name (for example Taj, Radisson or Lemon Tree) in the search box and pick the hotel from the list to see its rooms directly.' },
     { q: 'Are taxes included in the price?', a: 'Yes. The total price shown on every room includes taxes and fees. Optional charges such as rollaway beds or city tax, where the hotel lists them, are shown under Property information.' },
-    { q: 'How do I know if a room is refundable?', a: 'Each room shows "Free cancellation till …" or "Non-refundable". Open the cancellation policy to see the exact charge for each date before you pay.' },
+    { q: 'How do I know if a room is refundable?', a: 'Each room shows "No hotel cancellation charge till …" or "Non-refundable". Open the cancellation policy to see the exact charge for each date before you pay. Booking charges and GST on them, if any, are non-refundable if you cancel.' },
     { q: 'Which ID do I need at check-in?', a: 'Every guest needs a valid government photo ID. Foreign nationals need a passport and a valid visa. Some hotels also ask for the PAN of the lead guest, which you enter while booking.' },
     { q: 'Where do I find my booking voucher?', a: 'After payment, open My Profile → My Bookings. You can download the hotel voucher there and see your hotel confirmation number once the hotel shares it.' },
 ];
@@ -84,7 +85,7 @@ export default function HotelLanding({ onPreset }) {
             ...item,
             icon: item.destination?.type === 'HOTEL' ? '🏨' : '📍',
             title: recentTitle(item),
-            subtitle: `${formatDate(item.checkIn)} – ${formatDate(item.checkOut)} · ${guests.adults + guests.children} guest${guests.adults + guests.children > 1 ? 's' : ''}`,
+            subtitle: `${formatDate(item.checkIn)} – ${formatDate(item.checkOut)} · ${guestText(item.rooms || [])}`,
         };
     });
 

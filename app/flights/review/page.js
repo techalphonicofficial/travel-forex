@@ -6,6 +6,8 @@ import toast, { Toaster } from 'react-hot-toast';
 
 import './review.css';
 import flightService from '@/app/services/flightBookingService';
+import { TermsList } from '@/components/booking/BookingContent';
+import { paxParts, travellerText } from '@/utils/paxText';
 import BookingTopBar, { getSessionExpiry, useSessionTimer } from '../BookingTopBar';
 
 /* =========================================================
@@ -31,18 +33,6 @@ const REFUND_TYPES = {
     2: { label: 'Partially Refundable', tone: 'warning' },
 };
 
-/* TripJack totalPriceInfo.totalFareDetail.afC.TAF */
-const TAX_LABELS = {
-    AGST: 'Airline GST',
-    YQ: 'Fuel surcharge',
-    YR: 'Carrier surcharge',
-    OT: 'Other taxes',
-    MF: 'Service fee',
-    MFT: 'GST on service fee',
-    WO: 'Airport charges',
-    PSF: 'Passenger service fee',
-    UDF: 'User development fee',
-};
 
 /* =========================================================
    HELPERS
@@ -176,14 +166,6 @@ const getDetailedRules = (fr) => {
     return sections;
 };
 
-const TERMS = [
-    'Fares are subject to availability and are guaranteed only after the ticket is issued.',
-    'Names must match the government ID / passport. Name changes are not allowed after ticketing.',
-    'Cancellation and date change charges are as per the airline rules shown above, plus our service fee. Fare difference, if any, is payable on date change.',
-    'Refunds are processed to the original payment mode after the airline refunds the amount, usually within 7–14 working days.',
-    'Some airlines charge for airport check-in. Complete web check-in where available.',
-    'Seats, meals and extra baggage are subject to airline confirmation. Add-on charges are non-refundable unless the airline refunds them.',
-];
 
 const getFareRules = (trip) =>
     getTripFare(trip)?.fareRuleInformation?.tfr || {};
@@ -392,7 +374,6 @@ export default function FlightReviewPage() {
 
     const [openTrip, setOpenTrip] = useState({});
     const [ruleTab, setRuleTab] = useState({});
-    const [showTaxes, setShowTaxes] = useState(false);
     const [showPax, setShowPax] = useState(false);
     const [priceAccepted, setPriceAccepted] = useState(false);
     const [searching, setSearching] = useState(false);
@@ -440,7 +421,6 @@ export default function FlightReviewPage() {
     }, [trips, routeInfos, tripType]);
 
     const totalFare = review?.totalPriceInfo?.totalFareDetail?.fC || {};
-    const totalTaxes = review?.totalPriceInfo?.totalFareDetail?.afC?.TAF || {};
     const grandTotal = Number(totalFare.TF || 0);
 
     const paxBreakup = paxCounts.map((row) => {
@@ -825,7 +805,7 @@ export default function FlightReviewPage() {
                     backLabel="Flights"
                     secondsLeft={secondsLeft}
                     total={grandTotal}
-                    totalLabel={`Total (${travellerCount} traveller${travellerCount > 1 ? 's' : ''})`}
+                    totalLabel={`Total (${paxParts(paxInfo)})`}
                     onContinue={handleContinue}
                     continueDisabled={sessionExpired}
                 />
@@ -844,7 +824,7 @@ export default function FlightReviewPage() {
                                     {' • '}
                                     {tripType === 'ROUND_TRIP' ? 'Round trip' : tripType === 'MULTI_CITY' ? 'Multi city' : 'One way'}
                                     {' • '}
-                                    {travellerCount} traveller{travellerCount > 1 ? 's' : ''}
+                                    {travellerText(paxInfo)}
                                 </p>
                             </div>
                             <button type="button" className="rv-link" onClick={() => router.push('/flights/results')}>
@@ -1009,9 +989,7 @@ export default function FlightReviewPage() {
                             <div className="rv-card-head">
                                 <h2>Terms &amp; conditions</h2>
                             </div>
-                            <ul className="rv-info-list">
-                                {TERMS.map((text) => <li key={text}>{text}</li>)}
-                            </ul>
+                            <TermsList type="flight" />
                             <p className="rv-muted rv-small">
                                 Read our full{' '}
                                 <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of use</a>
@@ -1026,7 +1004,7 @@ export default function FlightReviewPage() {
                         <section className="rv-card rv-fare">
                             <h2>Fare summary</h2>
                             <small className="rv-muted">
-                                {paxCounts.map((row) => `${row.count} ${row.label}${row.count > 1 ? (row.type === 'CHILD' ? 'ren' : 's') : ''}`).join(', ')}
+                                {travellerText(paxInfo)}
                             </small>
 
                             <button type="button" className="rv-fare-row rv-fare-toggle" onClick={() => setShowPax((value) => !value)}>
@@ -1044,29 +1022,11 @@ export default function FlightReviewPage() {
                                 </div>
                             )}
 
-                            <button type="button" className="rv-fare-row rv-fare-toggle" onClick={() => setShowTaxes((value) => !value)}>
-                                <span>Taxes &amp; fees <i>{showTaxes ? '−' : '+'}</i></span>
-                                <strong>{money(totalFare.TAF)}</strong>
-                            </button>
-                            {showTaxes && (
-                                <div className="rv-fare-sub">
-                                    {Object.entries(totalTaxes)
-                                        .filter(([, value]) => Number(value))
-                                        .map(([key, value]) => (
-                                            <div key={key}>
-                                                <span>{TAX_LABELS[key] || humanize(key)}</span>
-                                                <span>{money(value)}</span>
-                                            </div>
-                                        ))}
-                                </div>
-                            )}
-
-                            {Number(totalFare.TF) - Number(totalFare.BF || 0) - Number(totalFare.TAF || 0) > 1 && (
-                                <div className="rv-fare-row">
-                                    <span>Other charges</span>
-                                    <strong>{money(Number(totalFare.TF) - Number(totalFare.BF || 0) - Number(totalFare.TAF || 0))}</strong>
-                                </div>
-                            )}
+                            {/* one all-inclusive line: no tax / fee breakup is shown */}
+                            <div className="rv-fare-row">
+                                <span>GST &amp; other taxes</span>
+                                <strong>{money(grandTotal - Number(totalFare.BF || 0))}</strong>
+                            </div>
 
                             <div className="rv-fare-total">
                                 <div>
@@ -1076,6 +1036,7 @@ export default function FlightReviewPage() {
                                 <strong>{money(grandTotal)}</strong>
                             </div>
 
+                            <p className="rv-muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Booking charges and GST on them, if any, are non-refundable if you cancel.</p>
                             <p className="rv-secure">🔒 Secure booking • Fare confirmed with the airline</p>
                         </section>
 

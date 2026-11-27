@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
-import { forgotCustomerPassword, loginCustomer, resetCustomerPassword, getMediaUrl } from '@/utils/api';
+import { forgotCustomerPassword, loginCustomer, resetCustomerPassword, verifyLoginOtp, resendAuthOtp } from '@/utils/api';
+import OtpVerification from '../OtpVerification';
 
 const getLogoUrl = (logo) => {
   if (!logo) return '/logooo.png';
@@ -26,9 +27,10 @@ export default function LoginPage() {
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotOtp, setForgotOtp] = useState('');
-  const [forgotToken, setForgotToken] = useState('');
   const [forgotPassword, setForgotPassword] = useState('');
   const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  // email OTP step after a correct password: { challengeId, email, resendIn }
+  const [otpChallenge, setOtpChallenge] = useState(null);
   const { register, handleSubmit, setValue, formState: { errors } } = useForm();
 
   useEffect(() => {
@@ -60,15 +62,24 @@ export default function LoginPage() {
     }
   }, [forgotOpen]);
 
+  const loggedIn = () => {
+    toast.success('Welcome back! Redirecting...');
+    // Previous redirect kept for reference:
+    // setTimeout(() => router.push('/dashboard'), 1000);
+    const redirectUrl = searchParams.get('redirect') || '/profile';
+    setTimeout(() => router.push(redirectUrl), 1000);
+  };
+
   const onSubmit = async (data) => {
     setLoading(true);
     try {
-      await loginCustomer(data);
-      toast.success('Welcome back! Redirecting...');
-      // Previous redirect kept for reference:
-      // setTimeout(() => router.push('/dashboard'), 1000);
-      const redirectUrl = searchParams.get('redirect') || '/profile';
-      setTimeout(() => router.push(redirectUrl), 1000);
+      const result = await loginCustomer(data);
+      if (result?.otpRequired) {
+        setOtpChallenge(result.data);
+        toast.success(result.message || 'We have sent a code to your email.');
+        return;
+      }
+      loggedIn();
     } catch (error) {
       const message = error.response?.data?.message || 'Login failed. Please check your email and password.';
       toast.error(message);
@@ -83,7 +94,6 @@ export default function LoginPage() {
     setForgotLoading(false);
     setForgotEmail('');
     setForgotOtp('');
-    setForgotToken('');
     setForgotPassword('');
     setForgotConfirmPassword('');
   };
@@ -99,8 +109,8 @@ export default function LoginPage() {
     setForgotLoading(true);
 
     try {
+      // the code only arrives by email (never in the response)
       const response = await forgotCustomerPassword({ email: forgotEmail });
-      setForgotToken(response.data?.token || '');
       toast.success(response.message || 'OTP sent to your email.');
       setForgotStep('otp');
     } catch (error) {
@@ -116,11 +126,6 @@ export default function LoginPage() {
 
     if (forgotOtp.trim().length < 4) {
       toast.error('Please enter the OTP sent to your email.');
-      return;
-    }
-
-    if (forgotToken && forgotOtp.trim() !== forgotToken) {
-      toast.error('Invalid OTP. Please check your email and try again.');
       return;
     }
 
@@ -207,6 +212,23 @@ export default function LoginPage() {
             )}
           </div>
 
+          {otpChallenge ? (
+            <OtpVerification
+              challenge={otpChallenge}
+              title="Check your email"
+              submitLabel="Verify & sign in"
+              onVerify={async (otp) => {
+                await verifyLoginOtp({ challengeId: otpChallenge.challengeId, otp });
+                loggedIn();
+              }}
+              onResend={async () => {
+                const result = await resendAuthOtp({ challengeId: otpChallenge.challengeId, purpose: 'LOGIN' });
+                toast.success(result.message || 'A new code has been sent.');
+                return result.data;
+              }}
+              onBack={() => setOtpChallenge(null)}
+            />
+          ) : (
           <form onSubmit={handleSubmit(onSubmit)}>
             <div style={{ marginBottom: 20 }}>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Email</label>
@@ -285,6 +307,7 @@ export default function LoginPage() {
               ) : 'Sign in'}
             </button>
           </form>
+          )}
 
 
 
@@ -362,11 +385,6 @@ export default function LoginPage() {
               </form>
             ) : (
               <form onSubmit={handleForgotOtpSubmit} style={{ padding: 26 }}>
-                {forgotToken && (
-                  <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', borderRadius: 12, padding: '10px 12px', fontSize: 13, fontWeight: 600, marginBottom: 16 }}>
-                    Development OTP: {forgotToken}
-                  </div>
-                )}
                 <div style={{ marginBottom: 16 }}>
                   <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#374151', marginBottom: 8 }}>OTP</label>
                   <input
