@@ -1,12 +1,12 @@
 /*
  * Booking pop-ups, notices, buttons and the final review.
- * Colours come from the site theme (admin: theme colours), with the
- * booking pages' blue as fallback.
+ * Same blue as the flight / hotel booking pages (not --color-primary:
+ * the admin theme can set that to black).
  */
 .bc {
-    --bc-primary: var(--color-primary, #1765c1);
-    --bc-primary-hover: var(--color-primary-hover, #0f3f7c);
-    --bc-primary-soft: var(--color-primary-light, #eef5ff);
+    --bc-primary: #1765c1;
+    --bc-primary-hover: #0f3f7c;
+    --bc-primary-soft: #eef5ff;
     --bc-text: var(--color-text-primary, #0a0f1e);
     --bc-text-2: var(--color-text-secondary, #4a5568);
     --bc-muted: var(--color-text-muted, #6b7280);
