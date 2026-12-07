@@ -13,7 +13,7 @@ import { CancellationTable } from '../HotelDetails';
 import HotelFinalReview from '../HotelFinalReview';
 import { InstructionsButton, TermsList } from '@/components/booking/BookingContent';
 import { paxParts } from '@/utils/paxText';
-import { Collapse, Points, PolicySections } from '../HotelInfo';
+import { Collapse, PayAtHotel, Points, PolicySections } from '../HotelInfo';
 import {
     BOOKING_CONTEXT_KEY,
     HOTEL_STEPS,
@@ -28,6 +28,7 @@ import {
     readSession,
     splitInclusions,
 } from '../hotelUtils';
+import { friendlyError } from '@/utils/friendlyError';
 
 const DRAFT_KEY = 'tripjack_hotel_guest_draft';
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
@@ -196,6 +197,7 @@ function GuestForm({ context }) {
                 hotelName: hotel.name,
                 address: hotel.address?.full,
                 city: hotel.address?.city,
+                country: hotel.address?.country || search?.destination?.countryName || null,
                 starRating: hotel.starRating,
                 image: hotel.image,
                 checkInFrom: checkTimes.checkin_from || null,
@@ -272,7 +274,7 @@ function GuestForm({ context }) {
                 router.push(`/auth/login?redirect=${encodeURIComponent('/hotel-booking/guest-details')}`);
                 return;
             }
-            toast.error(error?.message || 'Unable to start the booking. Please try again.', { duration: 6000 });
+            toast.error(friendlyError(error, 'Unable to start the booking. Please try again.'), { duration: 6000 });
             setPaying(false);
         }
     };
@@ -498,6 +500,7 @@ function GuestForm({ context }) {
                     {/* IMPORTANT */}
                     <div className="hb-card-box">
                         <h2>Important information</h2>
+                        <PayAtHotel hotel={hotel} option={option} search={search} />
                         <Collapse title="Booking rules" defaultOpen>
                             <Points
                                 points={[

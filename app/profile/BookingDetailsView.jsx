@@ -5,8 +5,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 
 import "./booking-details.css";
-import { policySections, splitInclusions, toReadable, withoutHidden } from "@/app/tripjack-hotels/hotelUtils";
+import { isInternationalHotel, payAtHotelCharges, policySections, splitInclusions, toReadable, withoutHidden } from "@/app/tripjack-hotels/hotelUtils";
 import { createFlightTicketPdf, createHotelVoucherPdf, loadBrand } from "./ticketPdf";
+import { friendlyError } from '@/utils/friendlyError';
 
 /* ======================================================================
    Helpers (module level, so they are not re-created on every render)
@@ -81,13 +82,15 @@ const getFailureInfo = (booking) => {
         (data.stay ?? data.tripjack)?.book?.errors?.[0] ||
         null;
 
-    const message =
+    const raw =
         (typeof err === "string" ? err : err?.message || err?.errMsg || err?.details) ||
         booking.failure_reason ||
         booking.error_message ||
         booking.failure_message ||
         data.failureReason ||
         "";
+    // saved supplier text is shown in plain words
+    const message = raw ? friendlyError(err && typeof err === "object" ? { ...err, message: raw } : raw, "We could not confirm your booking.") : "";
 
     return {
         message,
@@ -776,6 +779,20 @@ export default function BookingDetailsView({ booking, embedded = false }) {
                                             "Extra charges (food, minibar, laundry, security deposit) are payable directly at the hotel.",
                                         ].filter(Boolean)} />
                                     </Collapse>
+                                    {/* international stays: charges paid at the hotel (city tax etc.) */}
+                                    {isInternationalHotel(data.hotel, data.search) && (() => {
+                                        const charges = payAtHotelCharges(data.hotel || {}, hotelOption);
+                                        return (
+                                            <Collapse title="Pay at hotel" hint={charges.length ? "Not included in the price" : "If applicable"} defaultOpen>
+                                                <p className="bd-muted">
+                                                    {charges.length
+                                                        ? "These charges are not included in the price and are paid directly at the hotel:"
+                                                        : "City tax or other local charges, if applicable, are not included in the price and are paid directly at the hotel."}
+                                                </p>
+                                                {charges.length > 0 && <Points points={charges} />}
+                                            </Collapse>
+                                        );
+                                    })()}
                                     {hotelPolicyBlocks.map((block, index) => (
                                         <Collapse key={`${block.title}-${index}`} title={block.title}>
                                             {block.groups.map((group, groupIndex) => (

@@ -324,6 +324,38 @@ export const policySections = (hotel) =>
         })
         .filter((section) => section.groups.length);
 
+/* Hotel outside India (hotel country, else the searched destination) */
+export const isInternationalHotel = (hotel, search) => {
+    const country = String(hotel?.address?.country || hotel?.country || search?.destination?.countryName || '').trim().toUpperCase();
+    return Boolean(country) && country !== 'INDIA' && country !== 'IN';
+};
+
+/*
+ * Charges the guest pays at the hotel (not in our price): the hotel's
+ * mandatory fees, "Mandatory" groups of other policies, and lines about
+ * city / tourism tax or resort fees. Optional extras are left out.
+ */
+const PAY_AT_HOTEL_LINE = /city tax|tourism (tax|fee|dirham|levy)|resort fee|municipal|local tax|destination fee|green tax/i;
+export const payAtHotelCharges = (hotel, option) => {
+    const points = [];
+    const add = (list) => list.forEach((point) => {
+        if (point && !points.includes(point)) points.push(point);
+    });
+    Object.entries(hotel?.policies || {}).forEach(([key, value]) => {
+        if (['checkInCheckOut', 'optional_fees'].includes(key)) return;
+        withoutHidden(toReadable(value)).forEach((group) => {
+            const optional = /^optional/i.test(String(group.label).trim());
+            if (key === 'mandatory_fees' || /mandatory/i.test(group.label)) add(group.points);
+            else if (!optional) add(group.points.filter((point) => PAY_AT_HOTEL_LINE.test(point)));
+        });
+    });
+    splitInclusions(option?.inclusions).notes.forEach((group) => {
+        if (/mandatory/i.test(group.label)) add(group.points);
+        else if (!/^optional/i.test(String(group.label).trim())) add(group.points.filter((point) => PAY_AT_HOTEL_LINE.test(point)));
+    });
+    return points;
+};
+
 // lines customers do not need: minimum check-in age, front desk greeting
 const HIDDEN_LINE = /front desk[^.]*greet|minimum[^.]*\bage\b|\bage\b[^.]*(check-?in|minimum)|check-?in age/i;
 export const withoutHidden = (groups) =>

@@ -1,6 +1,26 @@
 'use client';
 
-import { descriptionSections, policySections } from './hotelUtils';
+import { descriptionSections, isInternationalHotel, payAtHotelCharges, policySections } from './hotelUtils';
+
+/*
+ * International hotels only: charges paid at the hotel (city tax etc.),
+ * not included in our price.
+ */
+export function PayAtHotel({ hotel, option, search }) {
+    if (!isInternationalHotel(hotel, search)) return null;
+    const charges = payAtHotelCharges(hotel, option);
+    return (
+        <div className="hb-notice warning" style={{ display: 'block', margin: '12px 0' }}>
+            <b>Pay at hotel{charges.length ? '' : ' (if applicable)'}</b>
+            <p style={{ margin: '4px 0 6px' }}>
+                {charges.length
+                    ? 'These charges are not included in the price and are paid by the guest directly at the hotel:'
+                    : 'City tax or other local charges, if applicable, are not included in the price and are paid by the guest directly at the hotel.'}
+            </p>
+            {charges.length > 0 && <Points points={charges} />}
+        </div>
+    );
+}
 
 /* Expandable block: title row, content shown on click */
 export function Collapse({ title, hint, defaultOpen = false, children }) {

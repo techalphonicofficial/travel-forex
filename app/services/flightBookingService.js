@@ -1,3 +1,4 @@
+import { friendlyError } from '@/utils/friendlyError';
 const API_BASE_URL =
     process.env.NEXT_PUBLIC_BASE_URL || '';
 
@@ -31,9 +32,10 @@ const request = async (endpoint, payload = {}) => {
 
     if (!response.ok) {
         throw new Error(
-            data?.message ||
-            data?.error ||
-            'Flight request failed'
+            friendlyError(
+                data?.errors?.length ? data : (data?.message || data?.error),
+                'Something went wrong. Please try again.'
+            )
         );
     }
 
@@ -43,8 +45,7 @@ const request = async (endpoint, payload = {}) => {
      */
     if (data?.status?.success === false) {
         throw new Error(
-            data?.errors?.[0]?.message ||
-            'Flight request failed'
+            friendlyError(data, 'Something went wrong. Please try again.')
         );
     }
 

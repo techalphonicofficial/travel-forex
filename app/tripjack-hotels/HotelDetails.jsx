@@ -8,7 +8,7 @@ import './hotels-booking.css';
 import hotelService from '../services/hotelService';
 import BookingTopBar from '../flights/BookingTopBar';
 import { Stars } from './TripJackHotelCard';
-import { AboutSections, Collapse, Points, PolicySections } from './HotelInfo';
+import { AboutSections, Collapse, PayAtHotel, Points, PolicySections } from './HotelInfo';
 import { BookingModal, InstructionsButton, TermsList } from '@/components/booking/BookingContent';
 import { guestText, paxParts } from '@/utils/paxText';
 import {
@@ -29,6 +29,7 @@ import {
     titleCase,
     toApiRooms,
 } from './hotelUtils';
+import { friendlyError } from '@/utils/friendlyError';
 
 const GENERAL_RULES = [
     'Guests must carry a valid government photo ID (Aadhaar, passport, driving licence or voter ID) at check-in.',
@@ -45,7 +46,7 @@ const CANCELLATION_RULES = [
     'To cancel, contact our support team with your Booking ID.',
 ];
 
-const apiError = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
+const apiError = (error, fallback) => friendlyError(error, fallback);
 
 // one-line policy for a room option: free till X / charges apply / non-refundable
 const cancellationSummary = (option) => {
@@ -192,7 +193,7 @@ export default function HotelDetails({ hotel }) {
             });
             const review = response?.data;
             if (!response?.success || !review?.bookingId || review?.status?.success === false) {
-                throw new Error(review?.errors?.[0]?.message || 'This room is no longer available.');
+                throw new Error(friendlyError(review?.errors?.length ? review : response?.message, 'This room is no longer available. Please choose another room.'));
             }
 
             const { search: _search, ...hotelOnly } = hotel;
@@ -452,6 +453,7 @@ export default function HotelDetails({ hotel }) {
                                         <Points points={CANCELLATION_RULES} />
                                     </div>
                                 </Collapse>
+                                <PayAtHotel hotel={hotel} search={search} />
                                 <PolicySections hotel={hotel} />
                                 <Collapse title="General terms & conditions"><TermsList type="hotel" /></Collapse>
                                 <Collapse title="General rules">

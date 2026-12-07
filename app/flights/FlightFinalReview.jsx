@@ -20,6 +20,24 @@ const when = (value) => {
 const place = (airport) =>
     `${airport?.city || ''} (${airport?.code || ''})${airport?.terminal ? `, ${airport.terminal}` : ''}`;
 
+/* Pre-filled SMS / WhatsApp text for the "Hold" pop-up (our reference only, never supplier ids) */
+const holdMessage = (trips, paxInfo, amount, reference) => {
+    const legs = trips.map((trip) => {
+        const segments = trip.sI || [];
+        const first = segments[0];
+        const last = segments[segments.length - 1];
+        if (!first || !last) return '';
+        const flights = segments.map((s) => `${s.fD?.aI?.code || ''}-${s.fD?.fN || ''}`).join(' + ');
+        return `${first.da?.city || first.da?.code} (${first.da?.code}) to ${last.aa?.city || last.aa?.code} (${last.aa?.code}), ${flights}, ${when(first.dt)}`;
+    }).filter(Boolean);
+    return [
+        `Hi, I would like to hold this flight booking: ${legs.join(' | ')}`,
+        travellerText(paxInfo),
+        `Amount ${money(amount)}`,
+        reference ? `Booking reference ${reference}` : '',
+    ].filter(Boolean).join('. ') + '.';
+};
+
 /* Everything the customer is booking, checked once more before payment */
 export default function FlightFinalReview({ flow, trips, addOns, payment, busy, secondsLeft = null, onBack, onEditTravellers, onPay }) {
     const [checked, setChecked] = useState(false);
@@ -125,6 +143,7 @@ export default function FlightFinalReview({ flow, trips, addOns, payment, busy, 
                 onBack={onBack}
                 backLabel="Back to seats & meals"
                 onPay={onPay}
+                holdText={holdMessage(trips, paxInfo, payment.amount, payment.bookingReference || flow.booking?.bookingReference)}
                 notice={secondsLeft !== null && secondsLeft <= 180 && (
                     <ReviewAlert>
                         {secondsLeft > 0

@@ -21,6 +21,7 @@ import {
     toApiRooms,
     toISODate,
 } from './hotelUtils';
+import { friendlyError } from '@/utils/friendlyError';
 
 const MAX_ROOMS = 6;
 const MAX_ADULTS = 8;
@@ -28,8 +29,7 @@ const MAX_CHILDREN = 4;
 
 const emptyRoom = () => ({ adults: 2, children: 0, childAges: [] });
 
-const apiError = (error, fallback) =>
-    error?.response?.data?.message || error?.message || fallback;
+const apiError = (error, fallback) => friendlyError(error, fallback);
 
 /* hotel ids from the region API (several possible shapes) */
 const extractHids = (response) => {

@@ -8,11 +8,12 @@ import './results.css';
 import './flight-results-filters.css';
 import './flight-results-mobile.css';
 import flightService from '@/app/services/flightBookingService';
-import { FlightSearchForm } from '../FlightsClient';
+import { FlightSearchForm, preferredAirlines } from '../FlightsClient';
 import { useStickyHeaderOffset } from '../BookingTopBar';
 import SelectionShareBar from '@/components/share/SelectionShareBar';
 import { InstructionsButton, PriceDisclaimer, PriceNote, disclaimerSeen, markDisclaimerSeen } from '@/components/booking/BookingContent';
 import { travellerText as paxTravellerText } from '@/utils/paxText';
+import { friendlyError } from '@/utils/friendlyError';
 
 /* =========================================================
    CONSTANTS
@@ -1181,7 +1182,7 @@ export default function FlightResultsPage() {
             applyNewSearch(saved);
             toast.success('Flights updated for selected date.');
         } catch (error) {
-            const message = error?.message || 'Unable to fetch flights for this date.';
+            const message = friendlyError(error, 'Unable to fetch flights for this date.');
             setDateError(message);
             toast.error(message);
         } finally {
@@ -1204,7 +1205,7 @@ export default function FlightResultsPage() {
         } catch (error) {
             setFareRules((prev) => ({
                 ...prev,
-                [fareId]: { error: error?.message || 'Unable to load fare rules.' },
+                [fareId]: { error: friendlyError(error, 'Unable to load fare rules.') },
             }));
         }
     };
@@ -1320,9 +1321,10 @@ export default function FlightResultsPage() {
 
             if (!ok) {
                 toast.error(
-                    reviewResponse?.message ||
-                    reviewResponse?.error?.errors?.[0]?.message ||
-                    'Selected fare is no longer available. Please choose another flight.',
+                    friendlyError(
+                        reviewResponse?.message || reviewResponse?.error,
+                        'Selected fare is no longer available. Please choose another flight.'
+                    ),
                     { duration: 5000 }
                 );
                 return;
@@ -1344,7 +1346,7 @@ export default function FlightResultsPage() {
 
             router.push('/flights/review');
         } catch (error) {
-            toast.error(error?.message || 'We could not confirm this fare. Please try again or choose another flight.', { duration: 5000 });
+            toast.error(friendlyError(error, 'We could not confirm this fare. Please try again or choose another flight.'), { duration: 5000 });
         } finally {
             setReviewLoading(false);
         }
@@ -1770,6 +1772,17 @@ export default function FlightResultsPage() {
                                 <strong>
                                     {travellerText(search)}, {humanize(search.cabinClass || 'ECONOMY')}
                                     {fareTypeLabel && ` • ${fareTypeLabel}`}
+                                </strong>
+                            </div>
+                            <div className="fr-summary-item">
+                                <small>Preferred airline</small>
+                                <strong>
+                                    {(() => {
+                                        const code = String(search.preferredAirline || '').trim();
+                                        if (!code) return 'None';
+                                        const known = preferredAirlines.find((airline) => airline.code === code);
+                                        return known ? `${known.label} (${code})` : code;
+                                    })()}
                                 </strong>
                             </div>
                             <button

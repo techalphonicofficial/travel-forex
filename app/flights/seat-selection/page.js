@@ -8,6 +8,7 @@ import './seat-selection.css';
 import flightService from '@/app/services/flightBookingService';
 import FlightFinalReview from '../FlightFinalReview';
 import BookingTopBar, { getSessionExpiry, useSessionTimer } from '../BookingTopBar';
+import { friendlyError } from '@/utils/friendlyError';
 
 /* =========================================================
    CONSTANTS
@@ -499,16 +500,16 @@ function AddOnsForm({ flow }) {
                 toast(`Price updated by the airline: ${money(amount)}`, { icon: 'ℹ️' });
             }
 
-            setPayment({ bookingId: booking.id, amount, breakup: result?.data?.amountBreakup });
+            setPayment({ bookingId: booking.id, bookingReference: booking.bookingReference || null, amount, breakup: result?.data?.amountBreakup });
             window.scrollTo({ top: 0 });
         } catch (error) {
-            const message = error?.message || 'Unable to confirm your booking.';
-            if (/token|unauthor/i.test(message)) {
+            const raw = error?.message || '';
+            if (/token|unauthor|log ?in again/i.test(raw)) {
                 toast.error('Your login session has expired. Please log in again.');
                 router.push(`/auth/login?redirect=${encodeURIComponent('/flights/seat-selection')}`);
                 return;
             }
-            toast.error(message, { duration: 6000 });
+            toast.error(friendlyError(error, 'Unable to confirm your booking. Please try again.'), { duration: 6000 });
         } finally {
             setBusy(false);
         }
@@ -546,7 +547,7 @@ function AddOnsForm({ flow }) {
 
             window.location.assign(`${redirectURI}?tranCtx=${encodeURIComponent(tranCtx)}`);
         } catch (error) {
-            toast.error(error?.message || 'Unable to start the payment.', { duration: 6000 });
+            toast.error(friendlyError(error, 'Unable to start the payment. Please try again.'), { duration: 6000 });
             setBusy(false);
         }
     };

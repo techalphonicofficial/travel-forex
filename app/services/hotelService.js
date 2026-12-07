@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { friendlyError } from '@/utils/friendlyError';
 
 const API_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
@@ -52,7 +53,7 @@ const hotelService = {
         }
 
         if (response.status < 200 || response.status >= 300 || response.data?.success === false) {
-            const error = new Error(response.data?.message || 'Unable to start the booking. Please try again.');
+            const error = new Error(friendlyError(response.data?.message, 'Unable to start the booking. Please try again.'));
             error.status = response.status;
             throw error;
         }

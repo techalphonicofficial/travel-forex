@@ -11,6 +11,7 @@ import bookingsData from '@/data/bookings.json';
 import { useWishlist } from '@/components/WishlistProvider';
 import { getStoredToken, createRazorpayOrder, getCancellationRules, getCustomerBookings, getMediaUrl, getMyPackageReturnRequests, getStoredAuth, getTripInquiries, payRemainingPackageBooking, submitPackageReturnRequest, submitPackageReview, verifyRazorpayPayment, getCustomerProfile, changeCustomerPassword, clearAuthSession } from '@/utils/api';
 import BookingDetailsModal from './BookingDetailsModal';
+import { friendlyError } from '@/utils/friendlyError';
 
 const NAV_ITEMS = [
   { id: 'bookings', label: 'My Bookings', icon: '📋' },
@@ -939,13 +940,15 @@ export default function ProfilePage() {
       (bd.stay ?? bd.tripjack)?.book?.errors?.[0] ||
       null;
 
-    const message =
+    const raw =
       (typeof err === "string" ? err : err?.message || err?.errMsg || err?.details) ||
       booking.failure_reason ||
       booking.error_message ||
       booking.failure_message ||
       bd.failureReason ||
       "";
+    // saved supplier text is shown in plain words
+    const message = raw ? friendlyError(err && typeof err === "object" ? { ...err, message: raw } : raw, "We could not confirm your booking.") : "";
 
     return {
       message,

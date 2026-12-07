@@ -398,3 +398,53 @@
     .bc-paybar-space { height: 78px; }
     .bc-actions .bc-btn { flex: 1 1 auto; }
 }
+
+/* ---------- Hold pop-up: contact customer care ---------- */
+a.bc-btn { text-decoration: none; }
+.bc-btn-whatsapp {
+    border-color: #1da851;
+    background: #1da851;
+    color: #fff;
+}
+.bc-btn-whatsapp:hover:not(:disabled) {
+    border-color: #168a42;
+    background: #168a42;
+    color: #fff;
+}
+.bc-hold-list {
+    display: grid;
+    gap: 10px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.bc-hold-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--bc-border);
+    border-radius: 10px;
+    background: var(--bc-soft);
+}
+.bc-hold-list strong { font-size: 15px; letter-spacing: 0.2px; }
+.bc-hold-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bc-hold-text {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--bc-primary);
+    border-radius: 6px;
+    background: var(--bc-primary-soft);
+}
+.bc-hold-text small { display: block; color: var(--bc-muted); font-size: 12px; }
+.bc-hold-text p { margin: 2px 0 0; color: var(--bc-text-2); font-size: 13px; }
+.bc-paybar-buttons { display: flex; gap: 8px; }
+@media (max-width: 575px) {
+    .bc-hold-actions { width: 100%; }
+    .bc-hold-actions .bc-btn { flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 767px) {
+    .bc-paybar-buttons .bc-btn { padding-left: 14px; padding-right: 14px; }
+}

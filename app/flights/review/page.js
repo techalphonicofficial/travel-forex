@@ -9,6 +9,7 @@ import flightService from '@/app/services/flightBookingService';
 import { TermsList } from '@/components/booking/BookingContent';
 import { paxParts, travellerText } from '@/utils/paxText';
 import BookingTopBar, { getSessionExpiry, useSessionTimer } from '../BookingTopBar';
+import { friendlyError } from '@/utils/friendlyError';
 
 /* =========================================================
    CONSTANTS
@@ -547,7 +548,7 @@ export default function FlightReviewPage() {
             sessionStorage.removeItem(UNAVAILABLE_KEY);
             router.push('/flights/results');
         } catch (error) {
-            toast.error(error?.message || 'Unable to search flights. Please try again.');
+            toast.error(friendlyError(error, 'Unable to search flights. Please try again.'));
             setSearching(false);
         }
     };

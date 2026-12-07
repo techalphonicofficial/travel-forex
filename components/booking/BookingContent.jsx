@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Clock, ExclamationTriangle, InfoCircle, LockFill, QuestionCircle, X } from 'react-bootstrap-icons';
+import { ChatTextFill, Clock, ExclamationTriangle, Headset, InfoCircle, LockFill, QuestionCircle, TelephoneFill, Whatsapp, X } from 'react-bootstrap-icons';
 
 import './booking-content.css';
 
@@ -21,11 +21,17 @@ const FALLBACK = {
     },
 };
 
+/* "Hold" pop-up (Admin > Booking Content): same for flights and hotels */
+const HOLD_FALLBACK = {
+    message: 'To hold this booking, please contact our customer care team by call, message or WhatsApp. Holds are subject to airline/hotel guidelines and availability for the selected fare or room.',
+    numbers: ['+91 93126 97020', '+91 93113 97020', '+91 93100 97020'],
+};
+
 let request = null;
 
 /* Admin > Booking Content. type: 'flight' | 'hotel' */
 export function useBookingContent(type) {
-    const [content, setContent] = useState(FALLBACK[type]);
+    const [content, setContent] = useState({ ...FALLBACK[type], hold: HOLD_FALLBACK });
 
     useEffect(() => {
         let active = true;
@@ -39,7 +45,13 @@ export function useBookingContent(type) {
                 });
         }
         request.then((data) => {
-            if (active && data?.[type]) setContent({ ...FALLBACK[type], ...data[type] });
+            if (active && data?.[type]) {
+                setContent({
+                    ...FALLBACK[type],
+                    ...data[type],
+                    hold: data.hold?.numbers?.length ? { ...HOLD_FALLBACK, ...data.hold } : HOLD_FALLBACK,
+                });
+            }
         });
         return () => {
             active = false;
@@ -245,7 +257,54 @@ export function ReviewAlert({ children }) {
 }
 
 /* Two confirmations + pay; on phones also a bar fixed at the bottom */
-export function ReviewConfirm({ type, amountLabel, busy, checked, setChecked, accepted, setAccepted, onBack, onPay, backLabel = 'Back', notice }) {
+/*
+ * "Hold": no hold is made on the portal. The customer contacts customer
+ * care by call, SMS or WhatsApp; SMS / WhatsApp carry the booking details.
+ */
+export function HoldPopup({ type, holdText, onClose }) {
+    const { hold } = useBookingContent(type);
+    const text = holdText || 'Hi, I would like to hold this booking.';
+    const body = encodeURIComponent(text);
+    return (
+        <BookingModal
+            title="Hold this booking"
+            icon={<Headset size={20} aria-hidden="true" />}
+            onClose={onClose}
+            width={520}
+            footer={<button type="button" className="bc-btn bc-btn-outline" onClick={onClose} autoFocus>Close</button>}
+        >
+            <p>{hold.message}</p>
+            <ul className="bc-hold-list">
+                {hold.numbers.map((number) => {
+                    const digits = number.replace(/\D/g, '');
+                    return (
+                        <li key={number}>
+                            <strong>{number}</strong>
+                            <div className="bc-hold-actions">
+                                <a className="bc-btn bc-btn-sm bc-btn-outline" href={`tel:+${digits}`} aria-label={`Call ${number}`}>
+                                    <TelephoneFill size={13} aria-hidden="true" /> Call
+                                </a>
+                                <a className="bc-btn bc-btn-sm bc-btn-outline" href={`sms:+${digits}?&body=${body}`} aria-label={`Send a message to ${number}`}>
+                                    <ChatTextFill size={13} aria-hidden="true" /> Message
+                                </a>
+                                <a className="bc-btn bc-btn-sm bc-btn-whatsapp" href={`https://wa.me/${digits}?text=${body}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${number}`}>
+                                    <Whatsapp size={13} aria-hidden="true" /> WhatsApp
+                                </a>
+                            </div>
+                        </li>
+                    );
+                })}
+            </ul>
+            <div className="bc-hold-text">
+                <small>Your message will include:</small>
+                <p>{text}</p>
+            </div>
+        </BookingModal>
+    );
+}
+
+export function ReviewConfirm({ type, amountLabel, busy, checked, setChecked, accepted, setAccepted, onBack, onPay, backLabel = 'Back', notice, holdText }) {
+    const [holdOpen, setHoldOpen] = useState(false);
     const ready = checked && accepted;
     const toConfirm = () => document.getElementById('review-confirm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return (
@@ -271,6 +330,9 @@ export function ReviewConfirm({ type, amountLabel, busy, checked, setChecked, ac
                 </label>
                 <div className="bc-actions">
                     <button type="button" className="bc-btn bc-btn-outline" disabled={busy} onClick={onBack}>{backLabel}</button>
+                    <button type="button" className="bc-btn bc-btn-outline" disabled={busy} onClick={() => setHoldOpen(true)}>
+                        <Headset size={14} aria-hidden="true" /> Hold
+                    </button>
                     <button type="button" className="bc-btn" disabled={busy || !ready} onClick={onPay}>
                         {busy ? 'Please wait…' : <><LockFill size={13} aria-hidden="true" /> Pay {amountLabel} securely</>}
                     </button>
@@ -283,10 +345,14 @@ export function ReviewConfirm({ type, amountLabel, busy, checked, setChecked, ac
                     <small>Amount payable</small>
                     <strong>{amountLabel}</strong>
                 </div>
-                <button type="button" className="bc-btn" disabled={busy} onClick={ready ? onPay : toConfirm}>
-                    {busy ? 'Please wait…' : ready ? 'Pay securely' : 'Confirm details'}
-                </button>
+                <div className="bc-paybar-buttons">
+                    <button type="button" className="bc-btn bc-btn-outline" disabled={busy} onClick={() => setHoldOpen(true)}>Hold</button>
+                    <button type="button" className="bc-btn" disabled={busy} onClick={ready ? onPay : toConfirm}>
+                        {busy ? 'Please wait…' : ready ? 'Pay securely' : 'Confirm details'}
+                    </button>
+                </div>
             </div>
+            {holdOpen && <HoldPopup type={type} holdText={holdText} onClose={() => setHoldOpen(false)} />}
         </>
     );
 }

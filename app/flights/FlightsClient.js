@@ -23,6 +23,7 @@ import { paxParts } from '@/utils/paxText';
 
 import './flights.css';
 import toast from 'react-hot-toast';
+import { friendlyError } from '@/utils/friendlyError';
 
 
 
@@ -80,7 +81,7 @@ const searchToggles = [
 /*
  * TripJack searchQuery.preferredAirline
  */
-const preferredAirlines = [
+export const preferredAirlines = [
     { code: '', label: 'None' },
     { code: '6E', label: 'IndiGo' },
     { code: 'AI', label: 'Air India' },
@@ -1247,8 +1248,7 @@ const updatePassenger = (type, value) => {
 
 
             toast.error(
-                error?.message ||
-                'Unable to search flights.'
+                friendlyError(error, 'Unable to search flights. Please try again.')
             );
 
         } finally {
