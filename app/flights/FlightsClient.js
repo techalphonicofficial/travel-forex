@@ -24,6 +24,7 @@ import { paxParts } from '@/utils/paxText';
 import './flights.css';
 import toast from 'react-hot-toast';
 import { friendlyError } from '@/utils/friendlyError';
+import { saveFlightSearch } from '@/utils/flightSearchStore';
 
 
 
@@ -1195,19 +1196,16 @@ const updatePassenger = (type, value) => {
              * Save complete search
              * context for result page.
              */
-            const saved = {
+            // big results (international round trips) go to memory + IndexedDB,
+            // only the small part to sessionStorage
+            const saved = saveFlightSearch({
                 search,
                 tripType,
                 segments,
                 request: payload,
                 response,
                 searchedAt: new Date().toISOString(),
-            };
-
-            sessionStorage.setItem(
-                'tripjack_flight_search',
-                JSON.stringify(saved)
-            );
+            });
 
             // New search => old "unavailable" marks are stale.
             sessionStorage.removeItem('tripjack_unavailable_flights');

@@ -14,6 +14,7 @@ import SelectionShareBar from '@/components/share/SelectionShareBar';
 import { InstructionsButton, PriceDisclaimer, PriceNote, disclaimerSeen, markDisclaimerSeen } from '@/components/booking/BookingContent';
 import { travellerText as paxTravellerText } from '@/utils/paxText';
 import { friendlyError } from '@/utils/friendlyError';
+import { flightResponseNow, loadFlightSearch, saveFlightSearch } from '@/utils/flightSearchStore';
 
 /* =========================================================
    CONSTANTS
@@ -624,21 +625,46 @@ export default function FlightResultsPage() {
 
     const [searchOverride, setSearchOverride] = useState(null);
 
-    const searchData = useMemo(() => {
-        if (searchOverride) return searchOverride;
+    const storedMeta = useMemo(() => {
         if (!storedSearch) return null;
         try {
             return JSON.parse(storedSearch);
         } catch {
             return null;
         }
-    }, [searchOverride, storedSearch]);
+    }, [storedSearch]);
+
+    // results come from memory, or from IndexedDB after a reload
+    const [loadedSearch, setLoadedSearch] = useState(null);
+    const [searchLost, setSearchLost] = useState(false);
+
+    const searchData = useMemo(() => {
+        if (searchOverride) return searchOverride;
+        if (!storedMeta) return null;
+        const response = flightResponseNow(storedMeta);
+        if (response) return { ...storedMeta, response };
+        return loadedSearch?.responseId === storedMeta.responseId ? loadedSearch : null;
+    }, [searchOverride, storedMeta, loadedSearch]);
 
     useEffect(() => {
-        if (storedSearch === '' && !searchOverride) {
+        if (searchOverride || !storedMeta || searchData) return undefined;
+        let active = true;
+        loadFlightSearch(storedMeta).then((full) => {
+            if (!active) return;
+            if (full) setLoadedSearch(full);
+            else setSearchLost(true);
+        });
+        return () => {
+            active = false;
+        };
+    }, [searchOverride, storedMeta, searchData]);
+
+    useEffect(() => {
+        if ((storedSearch === '' || searchLost) && !searchOverride) {
+            if (searchLost) toast('Your search has expired. Please search again.', { icon: 'ℹ️' });
             router.replace('/flights');
         }
-    }, [storedSearch, searchOverride, router]);
+    }, [storedSearch, searchLost, searchOverride, router]);
 
     const [unavailableFlights, setUnavailableFlights] = useState(() => {
         if (typeof window === 'undefined') return [];
@@ -1170,15 +1196,14 @@ export default function FlightResultsPage() {
             setDateSearchLoading(true);
             setDateError('');
             const response = await flightService.search(request);
-            const saved = {
+            const saved = saveFlightSearch({
                 ...searchData,
                 search: nextSearch,
                 segments: nextSegments,
                 request,
                 response,
                 searchedAt: new Date().toISOString(),
-            };
-            sessionStorage.setItem(SEARCH_KEY, JSON.stringify(saved));
+            });
             applyNewSearch(saved);
             toast.success('Flights updated for selected date.');
         } catch (error) {

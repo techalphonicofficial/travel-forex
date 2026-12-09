@@ -10,12 +10,12 @@ import { TermsList } from '@/components/booking/BookingContent';
 import { paxParts, travellerText } from '@/utils/paxText';
 import BookingTopBar, { getSessionExpiry, useSessionTimer } from '../BookingTopBar';
 import { friendlyError } from '@/utils/friendlyError';
+import { readFlightSearchMeta, saveFlightSearch } from '@/utils/flightSearchStore';
 
 /* =========================================================
    CONSTANTS
 ========================================================= */
 
-const SEARCH_KEY = 'tripjack_flight_search';
 const SELECTED_KEY = 'tripjack_selected_flight';
 const FLOW_KEY = 'tripjack_passenger_flow';
 const UNAVAILABLE_KEY = 'tripjack_unavailable_flights';
@@ -534,17 +534,14 @@ export default function FlightReviewPage() {
     const searchAgain = async () => {
         try {
             setSearching(true);
-            const saved = JSON.parse(sessionStorage.getItem(SEARCH_KEY) || 'null');
+            const saved = readFlightSearchMeta();
             const request = saved?.request || bookingData?.request;
             if (!request) {
                 router.push('/flights');
                 return;
             }
             const response = await flightService.search(request);
-            sessionStorage.setItem(
-                SEARCH_KEY,
-                JSON.stringify({ ...(saved || {}), request, response, searchedAt: new Date().toISOString() })
-            );
+            saveFlightSearch({ ...(saved || {}), request, response, searchedAt: new Date().toISOString() });
             sessionStorage.removeItem(UNAVAILABLE_KEY);
             router.push('/flights/results');
         } catch (error) {

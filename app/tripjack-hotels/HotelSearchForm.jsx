@@ -16,11 +16,11 @@ import {
     mergeDestinationSuggestions,
     nightsBetween,
     placeSubtitle,
-    slimHotel,
     titleCase,
     toApiRooms,
     toISODate,
 } from './hotelUtils';
+import { FIRST_PART, fetchFirstHotels, fetchHotelIds, fetchListing } from './hotelSearchLoader';
 import { friendlyError } from '@/utils/friendlyError';
 
 const MAX_ROOMS = 6;
@@ -31,15 +31,38 @@ const emptyRoom = () => ({ adults: 2, children: 0, childAges: [] });
 
 const apiError = (error, fallback) => friendlyError(error, fallback);
 
-/* hotel ids from the region API (several possible shapes) */
-const extractHids = (response) => {
-    const hotels = response?.data?.hotels || response?.hotels || [];
-    return [...new Set(
-        (Array.isArray(hotels) ? hotels : [])
-            .map((hotel) => hotel?.tjHotelId || hotel?.hotelId || hotel?.hid || hotel?.id)
-            .filter(Boolean)
-            .map(String)
-    )];
+const sameText = (a, b) => String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase();
+
+/* City / area of a hotel picked by name (for "no rooms here, other hotels nearby") */
+const cityOfHotel = async (hotel) => {
+    const cityName = titleCase(hotel.cityName || '');
+    if (hotel.cityRegionId) {
+        return {
+            type: 'CITY',
+            cityRegionId: String(hotel.cityRegionId),
+            cityName,
+            countryName: hotel.countryName,
+            fullRegionName: hotel.fullRegionName,
+            label: cityName,
+        };
+    }
+    if (!cityName) return null;
+    const response = await hotelService.citySearch(cityName).catch(() => null);
+    const list = Array.isArray(response?.data) ? response.data : [];
+    const match =
+        list.find((item) => sameText(item.cityName, cityName) && sameText(item.countryName, hotel.countryName)) ||
+        list.find((item) => sameText(item.countryName, hotel.countryName));
+    if (!match?.cityRegionId) return null;
+    return {
+        type: 'CITY',
+        cityRegionId: String(match.cityRegionId),
+        cityName: titleCase(match.cityName),
+        regionName: match.regionName,
+        fullRegionName: match.fullRegionName,
+        countryName: match.countryName,
+        regionType: match.regionType,
+        label: titleCase(match.cityName),
+    };
 };
 
 /*
@@ -187,6 +210,7 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
             setDestination({
                 type: 'HOTEL',
                 tjHotelId: String(item.tjHotelId),
+                cityRegionId: item.cityRegionId ? String(item.cityRegionId) : undefined,
                 hotelName: item.name,
                 cityName: titleCase(item.cityName) || item.name,
                 countryName: item.countryName,
@@ -194,6 +218,21 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
                 label: item.name,
             });
             setQuery(item.name);
+            setSuggestOpen(false);
+            setError('');
+            return;
+        }
+        if (item.regionType === 'COUNTRY') {
+            // whole country (e.g. Maldives): hotels by country name
+            setDestination({
+                type: 'COUNTRY',
+                cityName: item.cityName,
+                countryName: item.countryName,
+                fullRegionName: item.fullRegionName,
+                regionType: 'COUNTRY',
+                label: item.cityName,
+            });
+            setQuery(item.cityName);
             setSuggestOpen(false);
             setError('');
             return;
@@ -251,7 +290,7 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
         event?.preventDefault();
         if (loading) return;
 
-        if (!destination?.cityRegionId && !destination?.tjHotelId) {
+        if (!destination?.cityRegionId && !destination?.tjHotelId && !(destination?.type === 'COUNTRY' && destination.countryName)) {
             setError('Select a city, area or hotel from the list.');
             setSuggestOpen(true);
             return;
@@ -273,23 +312,8 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
         setLoading(true);
 
         try {
-            const isHotel = destination.type === 'HOTEL';
-            let hids = [destination.tjHotelId];
-            if (!isHotel) {
-                setStage('Finding hotels in this area…');
-                const hidsResponse = await hotelService.hotelIdsByRegion({
-                    regionIds: [destination.cityRegionId],
-                    countryName: destination.countryName,
-                    page: 0,
-                    size: 2000,
-                });
-                hids = extractHids(hidsResponse);
-                if (!hids.length) throw new Error('No hotels found for this destination. Try a nearby city.');
-            }
-
-            setStage('Checking live prices and availability…');
             const correlationId = generateCorrelationId();
-            const response = await hotelService.listing({
+            const base = {
                 checkIn,
                 checkOut,
                 rooms: toApiRooms(rooms),
@@ -297,21 +321,56 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
                 correlationId,
                 nationality: String(nationality),
                 timeoutMs: 13000,
-                hids,
-            });
+            };
+            let place = destination;
+            let notice = '';
+            let hotels = [];
+            let more = null;
 
-            const body = response?.data || {};
-            const usedCorrelationId = body.correlationId || correlationId;
-            const rawHotels = body.data?.hotels || body.hotels || [];
-            const hotels = (Array.isArray(rawHotels) ? rawHotels : [])
-                .filter((hotel) => Array.isArray(hotel?.options) && hotel.options.length)
-                .map((hotel) => slimHotel(hotel, usedCorrelationId));
-            if (isHotel && !hotels.length) {
-                throw new Error(`${destination.hotelName} has no rooms available for these dates. Try other dates or search the city instead.`);
+            if (destination.type === 'HOTEL') {
+                setStage('Checking live prices and availability…');
+                hotels = await fetchListing([String(destination.tjHotelId)], base);
+                if (!hotels.length) {
+                    // no rooms at this hotel: show the other hotels of its city, not a dead end
+                    setStage('Finding other hotels nearby…');
+                    const city = await cityOfHotel(destination);
+                    if (!city) {
+                        throw new Error(`${destination.hotelName} has no rooms available for these dates. Please try other dates or search the city.`);
+                    }
+                    place = city;
+                    notice = `${destination.hotelName} has no rooms available for these dates. Here are other hotels in ${city.cityName}.`;
+                }
             }
 
+            if (place.type !== 'HOTEL') {
+                setStage(place.type === 'COUNTRY' ? `Finding hotels in ${place.cityName}…` : 'Finding hotels in this area…');
+                const page = await fetchHotelIds({
+                    regionId: place.type === 'COUNTRY' ? null : place.cityRegionId,
+                    countryName: place.countryName,
+                    page: 0,
+                });
+                if (!page.hids.length) throw new Error('No hotels found for this destination. Try a nearby city.');
+
+                setStage('Checking live prices and availability…');
+                const first = await fetchFirstHotels(page.hids, base, (done, total) => {
+                    if (total > FIRST_PART) setStage(`Checking live prices… ${done} of ${total} hotels`);
+                });
+                hotels = first.hotels;
+                more = {
+                    pendingHids: first.pending,
+                    nextPage: page.nextPage,
+                    totalHotels: page.totalHotels || page.hids.length,
+                    checked: page.hids.length - first.pending.length,
+                    batch: 0,
+                };
+                if (!hotels.length && !first.pending.length && page.nextPage === null) {
+                    throw new Error(`No rooms are available in ${place.cityName || 'this area'} for these dates. Please try other dates or a nearby city.`);
+                }
+            }
+
+            const usedCorrelationId = correlationId;
             const search = {
-                destination,
+                destination: place,
                 checkIn,
                 checkOut,
                 rooms,
@@ -323,7 +382,7 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
                 correlationId: usedCorrelationId,
                 searchedAt: new Date().toISOString(),
             };
-            const saved = { search, hotels, correlationId: usedCorrelationId, searchedAt: search.searchedAt };
+            const saved = { search, hotels, correlationId: usedCorrelationId, searchedAt: search.searchedAt, more, notice };
 
             try {
                 sessionStorage.setItem(SEARCH_KEY, JSON.stringify(search));
@@ -335,7 +394,7 @@ export default function HotelSearchForm({ initialData, onSearched, preset = null
 
             // "Your recent searches" on the landing page (this browser only)
             saveRecent(HOTEL_RECENT_KEY, {
-                key: `${destination.tjHotelId || destination.cityRegionId}|${checkIn}|${checkOut}|${JSON.stringify(toApiRooms(rooms))}`,
+                key: `${destination.tjHotelId || destination.cityRegionId || destination.countryName}|${checkIn}|${checkOut}|${JSON.stringify(toApiRooms(rooms))}`,
                 destination,
                 checkIn,
                 checkOut,

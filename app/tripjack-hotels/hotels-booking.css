@@ -2049,3 +2049,39 @@
         flex-basis: calc(100% - 24px);
     }
 }
+
+
+/* ---------- results: more hotels loading in the background / next page ---------- */
+.hb-loading-more {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
+    border-color: #bfdbfe;
+    background: var(--hb-primary-soft);
+    color: var(--hb-primary-dark);
+}
+.hb-loading-more .hb-spinner {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-width: 2px;
+}
+.hb-content > .hb-notice.warning {
+    margin: 0 0 12px;
+}
+.hb-more-page {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    margin: 18px 0 6px;
+    padding: 16px;
+    border: 1px dashed var(--hb-border, #e2e8f0);
+    border-radius: 12px;
+    text-align: center;
+}
+.hb-more-page p {
+    margin: 0;
+    color: var(--hb-muted);
+    font-size: 13px;
+}

@@ -313,9 +313,21 @@ export default function HotelDetails({ hotel }) {
 
                             {!pricing.loading && !options.length && (
                                 <div className="hb-empty">
-                                    <strong>No rooms available</strong>
-                                    <span>{pricing.error || 'This hotel has no rooms left for your dates.'}</span>
-                                    <button type="button" className="hb-btn hb-btn-outline" onClick={() => router.push('/hotel-booking')}>See other hotels</button>
+                                    <strong>Rooms at this hotel are sold out for your dates</strong>
+                                    <span>{pricing.error || 'Room availability changes quickly. Other hotels in this area still have rooms.'}</span>
+                                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                                        <button type="button" className="hb-btn" onClick={() => router.push('/hotel-booking')}>See other hotels in this area</button>
+                                        <button
+                                            type="button"
+                                            className="hb-btn hb-btn-outline"
+                                            onClick={() => {
+                                                setPricing({ loading: true, options: [] });
+                                                loadPricing();
+                                            }}
+                                        >
+                                            Check again
+                                        </button>
+                                    </div>
                                 </div>
                             )}
 

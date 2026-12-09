@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 
 import './hotels-booking.css';
@@ -25,11 +25,26 @@ import {
     money,
     nightsBetween,
     roomNames,
+    saveSearchResults,
     sortOptions,
     titleCase,
+    toApiRooms,
 } from './hotelUtils';
+import { fetchHotelIds, fetchRemainingHotels, mergeHotels } from './hotelSearchLoader';
+import { friendlyError } from '@/utils/friendlyError';
 
 const PAGE_SIZE = 20;
+
+/* listing request for the hotels still to check (same search, same correlationId) */
+const listingBase = (search, correlationId) => ({
+    checkIn: search.checkIn,
+    checkOut: search.checkOut,
+    rooms: toApiRooms(search.rooms || []),
+    currency: search.currency || 'INR',
+    correlationId: correlationId || search.correlationId,
+    nationality: String(search.nationality || '106'),
+    timeoutMs: 13000,
+});
 
 // hotels a user can pick to send on WhatsApp / email
 const MAX_SHARE = 5;
@@ -132,6 +147,71 @@ export default function TripJackHotelsClient() {
 
     const search = results?.search || null;
     const hotels = useMemo(() => results?.hotels || [], [results]);
+    const more = results?.more || null;
+    const pendingCount = more?.pendingHids?.length || 0;
+    const [pageLoading, setPageLoading] = useState(false);
+    const [moreError, setMoreError] = useState('');
+
+    /*
+     * The rest of the city loads in the background, a few hundred hotels at
+     * a time, and joins the list as it comes (first hotels are already shown).
+     */
+    const loadKey = pendingCount ? `${results.searchedAt}|${more.batch || 0}` : '';
+    useEffect(() => {
+        if (!loadKey) return undefined;
+        let stopped = false;
+        let current = results;
+        fetchRemainingHotels(current.more.pendingHids, listingBase(current.search, current.correlationId), {
+            stop: () => stopped,
+            onPart: (found, rest) => {
+                const checked = (current.more.checked || 0) + (current.more.pendingHids.length - rest.length);
+                current = {
+                    ...current,
+                    hotels: mergeHotels(current.hotels, found),
+                    more: { ...current.more, pendingHids: rest, checked },
+                };
+                setOverride(current);
+                if (!rest.length) saveSearchResults(current);
+            },
+        });
+        return () => {
+            stopped = true;
+        };
+        // a new search or a new page starts a new run (results change on every part)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loadKey]);
+
+    /* next page of the city's hotels (big cities have 2,000+) */
+    const loadNextPage = async () => {
+        if (!more || more.nextPage === null || more.nextPage === undefined || pageLoading) return;
+        setPageLoading(true);
+        setMoreError('');
+        try {
+            const destination = search.destination || {};
+            const page = await fetchHotelIds({
+                regionId: destination.type === 'COUNTRY' ? null : destination.cityRegionId,
+                countryName: destination.countryName,
+                page: more.nextPage,
+            });
+            const known = new Set(hotels.map((hotel) => String(hotel.hotelId)));
+            setOverride({
+                ...results,
+                more: {
+                    ...more,
+                    pendingHids: page.hids.filter((id) => !known.has(id)),
+                    nextPage: page.nextPage,
+                    batch: (more.batch || 0) + 1,
+                },
+            });
+        } catch (error) {
+            setMoreError(friendlyError(error, 'Unable to load more hotels. Please try again.'));
+        } finally {
+            setPageLoading(false);
+        }
+    };
+
+    const hotelsChecked = more ? Math.min(more.totalHotels || 0, (more.checked || 0)) : 0;
+    const morePages = more && more.nextPage !== null && more.nextPage !== undefined && !pendingCount;
 
     const stayNights = nightsBetween(search?.checkIn, search?.checkOut) || 1;
 
@@ -352,6 +432,15 @@ export default function TripJackHotelsClient() {
                 <section className="hb-content">
                     <InstructionsButton type="hotel" align />
                     <PriceNote type="hotel" />
+                    {results.notice && (
+                        <p className="hb-notice warning" role="status">{results.notice}</p>
+                    )}
+                    {pendingCount > 0 && (
+                        <p className="hb-notice hb-loading-more" role="status">
+                            <span className="hb-spinner" aria-hidden="true" />
+                            Checking live prices at more hotels… {hotelsChecked.toLocaleString('en-IN')} of {(hotelsChecked + pendingCount).toLocaleString('en-IN')} checked. New hotels are added to the list as they come.
+                        </p>
+                    )}
                     <div className="hb-toolbar">
                         <div className="hb-count">
                             <b>{filtered.length}</b> of {hotels.length} properties in {search.destination?.cityName}
@@ -386,8 +475,22 @@ export default function TripJackHotelsClient() {
 
                     {filtered.length === 0 ? (
                         <div className="hb-empty">
-                            <strong>{hotels.length ? 'No hotels match your filters' : 'No hotels available for these dates'}</strong>
-                            <span>{hotels.length ? 'Try removing some filters.' : 'Try different dates or a nearby destination.'}</span>
+                            <strong>
+                                {hotels.length
+                                    ? 'No hotels match your filters'
+                                    : pendingCount
+                                        ? 'Checking more hotels for you…'
+                                        : 'No hotels available for these dates'}
+                            </strong>
+                            <span>
+                                {hotels.length
+                                    ? 'Try removing some filters.'
+                                    : pendingCount
+                                        ? 'Live prices are still coming in. Hotels will appear here in a moment.'
+                                        : morePages
+                                            ? 'More hotels in this area can still be checked below.'
+                                            : 'Try different dates or a nearby destination.'}
+                            </span>
                             {hotels.length ? (
                                 <button type="button" className="hb-btn hb-btn-outline" onClick={() => setFilters(DEFAULT_HOTEL_FILTERS)}>Reset filters</button>
                             ) : (
@@ -412,6 +515,19 @@ export default function TripJackHotelsClient() {
                                 </button>
                             )}
                         </>
+                    )}
+
+                    {/* next page of the area's hotels, once this page is fully checked */}
+                    {morePages && visible >= filtered.length && (
+                        <div className="hb-more-page">
+                            <p>
+                                We have checked {hotelsChecked.toLocaleString('en-IN')} of {Number(more.totalHotels || 0).toLocaleString('en-IN')} properties in {search.destination?.cityName}.
+                            </p>
+                            <button type="button" className="hb-btn hb-more" disabled={pageLoading} onClick={loadNextPage}>
+                                {pageLoading ? 'Loading…' : 'Check more hotels in this area'}
+                            </button>
+                            {moreError && <p className="hb-error">{moreError}</p>}
+                        </div>
                     )}
                 </section>
             </div>

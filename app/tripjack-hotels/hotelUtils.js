@@ -425,26 +425,71 @@ const score = (item) => (Number.isFinite(Number(item?.matchRank)) ? Number(item.
  *    France; "radisson" drops Radisson, Canada).
  *  - Places first (up to 6 when hotels matched too), then hotels, then weak
  *    foreign places.
+ *  - A foreign place with exactly the typed name stays when no Indian place
+ *    has that exact name ("singapore" -> Singapore, before hotels named
+ *    "... Singapore Mall" in Lucknow).
+ *  - A big foreign destination comes before an Indian town of the same name
+ *    ("bali" -> Bali, Indonesia before Bali, Rajasthan), not before an Indian
+ *    city / state / vicinity ("goa" stays Goa, India).
+ *  - A whole country ("maldives") comes as regionType COUNTRY (rank 0.4).
+ *  - Two different towns with the same name both stay ("udaipur" ->
+ *    Udaipur, Rajasthan and Udaipur, Tripura); only the same place listed
+ *    as city and as vicinity / state is shown once.
  */
+const placeKey = (item) => `${String(item.cityName || '').trim().toUpperCase()}|${String(item.countryName || '').trim().toUpperCase()}`;
+const fullKey = (item) => String(item.fullRegionName || '').trim().toUpperCase().replace(/\s+AND VICINITY\b/g, '');
+
 export const mergeDestinationSuggestions = (cities = [], hotels = [], limit = 10) => {
     const hotelItems = hotels.map((item, order) => ({ ...item, kind: 'HOTEL', order }));
     const strongIndianPlace = cities.some((item) => isIndia(item) && score(item) <= 1);
-    const keepForeign = (item) => score(item) <= 0.5 || (!strongIndianPlace && !hotelItems.length);
+    const indianExact = cities.filter((item) => isIndia(item) && score(item) === 0);
+    const indianBigExact = indianExact.some((item) => item.regionType && item.regionType !== 'CITY');
+    const foreignExact = (item) => !isIndia(item) && score(item) === 5;
+    const keepForeign = (item) =>
+        score(item) <= 0.5 ||
+        (foreignExact(item) && !indianExact.length) ||
+        (!strongIndianPlace && !hotelItems.length);
 
-    // one row per place (the same place can come as city and vicinity)
-    const seen = new Set();
+    // place order: big foreign destination before an Indian town of that name
+    const rank = (item) => {
+        const value = score(item);
+        if (value === 0.5 && !indianBigExact) return -0.5;
+        if (foreignExact(item) && !indianExact.length) return 0.6;
+        return value;
+    };
+
+    // same name and rank: the place with more areas listed under it is the bigger
+    // one ("udaipur" -> Udaipur, Rajasthan (Nai, Rama, ... under it) before Udaipur, Tripura)
+    const areasUnder = (item) => {
+        const full = fullKey(item);
+        if (!full) return 0;
+        return cities.filter((other) => fullKey(other).includes(`, ${full}`)).length;
+    };
+
+    // one row per place: the same place can come as city and as vicinity / state
+    const seen = new Map();
     const cityItems = cities
         .filter((item) => isIndia(item) || keepForeign(item))
+        .map((item, order) => ({ item, order, areas: areasUnder(item) }))
+        .sort((a, b) =>
+            rank(a.item) - rank(b.item) ||
+            (placeKey(a.item) === placeKey(b.item) ? b.areas - a.areas : 0) ||
+            a.order - b.order)
+        .map(({ item }) => item)
         .filter((item) => {
-            const key = `${String(item.cityName || '').toUpperCase()}|${String(item.countryName || '').toUpperCase()}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
+            const key = placeKey(item);
+            const earlier = seen.get(key) || [];
+            const repeat = earlier.some((prev) =>
+                fullKey(prev) === fullKey(item) || prev.regionType !== 'CITY' || item.regionType !== 'CITY'
+            );
+            if (repeat) return false;
+            seen.set(key, [...earlier, item]);
             return true;
         })
         .slice(0, hotelItems.length ? 6 : limit)
         .map((item, order) => ({ ...item, kind: 'CITY', order }));
 
-    const group = (item) => (item.kind === 'HOTEL' ? 1 : score(item) < 5 ? 0 : 2);
+    const group = (item) => (item.kind === 'HOTEL' ? 1 : rank(item) < 5 ? 0 : 2);
     return [...cityItems, ...hotelItems]
         .sort((a, b) => group(a) - group(b) || a.order - b.order)
         .slice(0, limit);

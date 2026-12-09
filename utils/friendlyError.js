@@ -93,12 +93,39 @@ const BY_CODE = {
     2544: 'A request for this booking is already in progress.',
     2512: 'A request for this booking is already in progress.',
     2603: 'Web check-in is already done for this journey, so it cannot be changed online. Please contact us.',
+
+    // hotel API v3 (65xx)
+    6502: SESSION_EXPIRED,
+    6503: SESSION_EXPIRED,
+    6504: 'This hotel is no longer available. Please choose another hotel.',
+    6505: unavailable,
+    6506: unavailable,
+    6514: unavailable,
+    6515: unavailable,
+    6507: 'Please fill in the details for every guest.',
+    6508: 'Please check the guest names. Use letters only, as on the photo ID.',
+    6509: 'Please fill in the details for every guest in every room.',
+    6510: 'This request was already received. Please check My Bookings before trying again.',
+    6512: 'This booking can no longer be cancelled online. Please contact us.',
+    6513: 'A cancellation request for this booking is already in progress.',
+    6517: 'Too many requests. Please wait a minute and try again.',
+    6522: 'Please check your check-in and check-out dates.',
+    6523: 'Check-in date cannot be in the past.',
+    6524: 'Check-out must be after check-in.',
+    6525: 'These dates are too far ahead to book online. Please choose earlier dates.',
+    6526: 'This stay is too long to book online. Please choose fewer nights.',
+    6527: 'Each room needs at least one adult.',
+    6528: 'Please enter the age of every child.',
+    6529: 'Please enter the age of every child.',
+    6530: 'Child ages must be between 0 and 17 years.',
+    6531: 'Please enter the age of every child.',
 };
 
 /* Codes that only mean "something technical failed": use the caller's fallback */
 const TECHNICAL_CODES = new Set([
     400, 401, 403, 404, 408, 411, 412, 422, 500, 503, 802, 810, 881,
     1009, 1037, 1045, 1057, 1075, 1091, 2011, 2501, 2504, 2539, 4038, 5001,
+    6511, 6516, 6518, 6519, 6520, 6521,
 ]);
 
 /* Text rules that always apply (the hotel API sends plain text, no code) */
@@ -107,6 +134,10 @@ const ALWAYS = [
     [/hold time.{0,20}expired|hold.{0,20}(expired|lapsed)/i, () => BY_CODE[1059]],
     [/blocking is not allowed|hold (is )?not allowed/i, () => BY_CODE[1087]],
     [/(invalid|expired) (or expired )?token|jwt (expired|malformed)/i, () => 'Your login session has expired. Please log in again.'],
+    // browser storage full (very large search results, e.g. 1,500+ round-trip combinations)
+    [/exceeded the quota|quotaexceeded|quota.{0,20}exceeded/i, () => 'This search found too many flights to load at once. Please narrow it down, for example with a preferred airline or Direct flights only, and search again.'],
+    // browser could not reach our server
+    [/failed to fetch|networkerror|network error|load failed|err_network|err_internet_disconnected/i, () => 'We could not reach our server. Please check your internet connection and try again.'],
 ];
 
 /*
