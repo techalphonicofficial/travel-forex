@@ -30,8 +30,10 @@
     padding-bottom: 40px;
 }
 
+/* full width: round trip shows two lists side by side */
 .results-container {
-    width: min(1280px, calc(100% - 32px));
+    width: calc(100% - 32px);
+    max-width: 1920px;
     margin: 0 auto;
 }
 

@@ -444,3 +444,34 @@
         display: none;
     }
 }
+
+/* wide column (full-width page): the normal one-line card again */
+.fr-split-col {
+    container-type: inline-size;
+}
+
+@container (min-width: 640px) {
+    .fr-split .fr-card-main {
+        grid-template-columns: 180px minmax(0, 1fr) 130px;
+        gap: 14px;
+        padding: 14px 16px 10px;
+    }
+
+    .fr-split .fr-journeys {
+        grid-column: auto;
+        grid-row: auto;
+    }
+
+    .fr-split .fr-journey {
+        grid-template-columns: 76px minmax(0, 1fr) 76px;
+    }
+
+    .fr-split .fr-fares {
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        padding: 0 16px 10px;
+    }
+
+    .fr-split .fr-tabs {
+        flex: 0 1 auto;
+    }
+}
