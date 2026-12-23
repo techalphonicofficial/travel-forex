@@ -437,6 +437,61 @@ const score = (item) => (Number.isFinite(Number(item?.matchRank)) ? Number(item.
  *    as city and as vicinity / state is shown once.
  */
 const placeKey = (item) => `${String(item.cityName || '').trim().toUpperCase()}|${String(item.countryName || '').trim().toUpperCase()}`;
+
+/*
+ * Big cities and well-known holiday places. The search box lists only these
+ * (plus the supplier's own curated areas, "… and vicinity" regions and whole
+ * countries), so it is not filled with villages, sectors and colonies.
+ * "NAME|QUALIFIER": the qualifier must be in the full region name, for names
+ * used by more than one place ("UDAIPUR|RAJASTHAN", not Udaipur, Tripura).
+ * When nothing typed is a big place, the normal matches are shown instead,
+ * so a small town can still be searched.
+ */
+const BIG_PLACES = new Set(`
+NEW DELHI,DELHI|INDIA,MUMBAI,BOMBAY,NAVI MUMBAI,THANE,KOLKATA,CHENNAI,BENGALURU,BANGALORE,HYDERABAD|TELANGANA,
+SECUNDERABAD,PUNE,AHMEDABAD,SURAT|GUJARAT,VADODARA,RAJKOT,JAIPUR|RAJASTHAN,UDAIPUR|RAJASTHAN,JODHPUR,JAISALMER,AJMER,PUSHKAR,
+MOUNT ABU,BIKANER,RANTHAMBORE,SAWAI MADHOPUR,CHITTORGARH,KUMBHALGARH,NOIDA,GREATER NOIDA,GURGAON,GURUGRAM,FARIDABAD,GHAZIABAD,
+CHANDIGARH,MOHALI,PANCHKULA,AMRITSAR,LUDHIANA,JALANDHAR,LUCKNOW,KANPUR,AGRA,VARANASI,PRAYAGRAJ,ALLAHABAD,AYODHYA,MATHURA,
+VRINDAVAN,GORAKHPUR,MEERUT,BAREILLY,ALIGARH,JHANSI,DEHRADUN,MUSSOORIE,RISHIKESH,HARIDWAR,NAINITAL,JIM CORBETT,RAMNAGAR|UTTARAKHAND,
+AULI,ALMORA,RANIKHET,LANSDOWNE,KEDARNATH,BADRINATH,SHIMLA,MANALI,DHARAMSHALA,DHARAMSALA,MCLEODGANJ,DALHOUSIE,KASAULI,KASOL,
+KULLU,KHAJJIAR,CHAIL,SPITI,SRINAGAR|JAMMU,JAMMU,GULMARG,PAHALGAM,SONAMARG,KATRA,LEH,LADAKH,BHOPAL,INDORE,GWALIOR,JABALPUR,
+UJJAIN,KHAJURAHO,PACHMARHI,OMKARESHWAR,RAIPUR,BILASPUR|CHHATTISGARH,PATNA,GAYA,BODH GAYA,RANCHI,JAMSHEDPUR,BHUBANESWAR,PURI,
+CUTTACK,KONARK,GUWAHATI,SHILLONG,CHERRAPUNJI,KAZIRANGA,GANGTOK,PELLING,DARJEELING,KALIMPONG,SILIGURI,TAWANG,IMPHAL,AIZAWL,
+AGARTALA,KOHIMA,DIMAPUR,ITANAGAR,GOA,NORTH GOA,SOUTH GOA,PANAJI,PANJIM,CALANGUTE,BAGA,CANDOLIM,ANJUNA,MORJIM,ARAMBOL,
+MARGAO,COLVA,BENAULIM,PALOLEM,VASCO DA GAMA,MAPUSA,NAGPUR,NASHIK,AURANGABAD|MAHARASHTRA,LONAVALA,KHANDALA,MAHABALESHWAR,
+PANCHGANI,ALIBAUG,SHIRDI,KOLHAPUR,MATHERAN,LAVASA,SOLAPUR,MYSORE,MYSURU,MANGALORE,MANGALURU,COORG,MADIKERI,CHIKMAGALUR,
+CHIKKAMAGALURU,HAMPI,UDUPI,GOKARNA,HUBLI,BELGAUM,KOCHI,COCHIN,ERNAKULAM,THIRUVANANTHAPURAM,TRIVANDRUM,KOVALAM,VARKALA,
+MUNNAR,ALLEPPEY,ALAPPUZHA,KUMARAKOM,THEKKADY,WAYANAD,KOZHIKODE,CALICUT,THRISSUR,KANNUR,GURUVAYUR,KUMILY,COIMBATORE,MADURAI,
+OOTY,OOTACAMUND,KODAIKANAL,PONDICHERRY,PUDUCHERRY,MAHABALIPURAM,MAMALLAPURAM,RAMESWARAM,KANYAKUMARI,TIRUCHIRAPPALLI,TRICHY,
+THANJAVUR,SALEM|TAMIL NADU,YERCAUD,COONOOR,VELLORE,TIRUPATI,VISAKHAPATNAM,VIJAYAWADA,ARAKU,WARANGAL,PORT BLAIR,HAVELOCK,
+SWARAJ DWEEP,NEIL ISLAND,ANDAMAN AND NICOBAR ISLANDS,LAKSHADWEEP,DIU,DAMAN,SILVASSA,KUTCH,BHUJ,DWARKA,SOMNATH,SASAN GIR,
+GANDHINAGAR,KERALA,RAJASTHAN,HIMACHAL PRADESH,UTTARAKHAND,KASHMIR,SIKKIM,MEGHALAYA,
+DUBAI,ABU DHABI,SHARJAH,RAS AL KHAIMAH,AJMAN,FUJAIRAH,DOHA,MUSCAT,RIYADH,JEDDAH,MECCA,MAKKAH,MEDINA,MADINAH,BAHRAIN,MANAMA,
+KUWAIT,KUWAIT CITY,SINGAPORE,BANGKOK,PATTAYA,PHUKET,KRABI,CHIANG MAI,KOH SAMUI,HUA HIN,BALI|INDONESIA,DENPASAR,KUTA,UBUD,SEMINYAK,
+NUSA DUA,JAKARTA,KUALA LUMPUR,LANGKAWI,PENANG,GEORGE TOWN|MALAYSIA,MALACCA,KOTA KINABALU,HANOI,HO CHI MINH CITY,DA NANG,
+HOI AN,HA LONG,NHA TRANG,PHU QUOC,SIEM REAP,PHNOM PENH,MANILA,CEBU,BORACAY,HONG KONG,MACAU,TOKYO,OSAKA,KYOTO,SEOUL,BUSAN,
+BEIJING,SHANGHAI,TAIPEI,KATHMANDU,POKHARA,THIMPHU,PARO,COLOMBO,KANDY,BENTOTA,GALLE,MALE,MALDIVES,DHAKA,LONDON,EDINBURGH,
+MANCHESTER,BIRMINGHAM|UNITED KINGDOM,LIVERPOOL,GLASGOW,DUBLIN,PARIS,NICE,LYON,AMSTERDAM,BRUSSELS,ROME,MILAN,VENICE,FLORENCE,
+NAPLES,BARCELONA,MADRID,LISBON,PORTO,BERLIN,MUNICH,FRANKFURT,VIENNA,PRAGUE,BUDAPEST,ZURICH,GENEVA,LUCERNE,INTERLAKEN,
+ATHENS,SANTORINI,MYKONOS,ISTANBUL,ANTALYA,CAPPADOCIA,COPENHAGEN,STOCKHOLM,OSLO,HELSINKI,REYKJAVIK,MOSCOW,ST PETERSBURG,
+SAINT PETERSBURG,BAKU,TBILISI,ALMATY,TASHKENT,NEW YORK,LOS ANGELES,SAN FRANCISCO,LAS VEGAS,CHICAGO,WASHINGTON,ORLANDO,MIAMI,
+BOSTON,SEATTLE,HOUSTON,DALLAS,TORONTO,VANCOUVER,MONTREAL,CALGARY,SYDNEY,MELBOURNE,BRISBANE,PERTH,GOLD COAST,CAIRNS,ADELAIDE,
+AUCKLAND,QUEENSTOWN,CHRISTCHURCH,WELLINGTON,CAIRO,SHARM EL SHEIKH,HURGHADA,LUXOR,CAPE TOWN,JOHANNESBURG,NAIROBI,MAURITIUS,
+PORT LOUIS,SEYCHELLES,MAHE,ZANZIBAR,CASABLANCA,MARRAKECH,CANCUN,MEXICO CITY,RIO DE JANEIRO,SAO PAULO,BUENOS AIRES
+`.split(',').map((entry) => entry.trim()).filter(Boolean));
+
+const bigPlace = (item) => {
+    const type = String(item.regionType || '').toUpperCase();
+    if (type === 'COUNTRY' || type === 'MULTI_CITY_VICINITY') return true;
+    // supplier-curated entries are stored in mixed case ("London", "Delhi")
+    if (/[a-z]/.test(String(item.cityName || ''))) return true;
+    const name = String(item.cityName || '').trim().toUpperCase().replace(/\s+AND VICINITY$/, '');
+    const full = String(item.fullRegionName || '').toUpperCase();
+    return [...BIG_PLACES].some((entry) => {
+        const [place, qualifier] = entry.split('|');
+        return place === name && (!qualifier || full.includes(qualifier));
+    });
+};
 const fullKey = (item) => String(item.fullRegionName || '').trim().toUpperCase().replace(/\s+AND VICINITY\b/g, '');
 
 export const mergeDestinationSuggestions = (cities = [], hotels = [], limit = 10) => {
@@ -449,6 +504,26 @@ export const mergeDestinationSuggestions = (cities = [], hotels = [], limit = 10
         score(item) <= 0.5 ||
         (foreignExact(item) && !indianExact.length) ||
         (!strongIndianPlace && !hotelItems.length);
+
+    /*
+     * Like the supplier's own search box, one foreign place per name:
+     *  - entries the supplier curated are stored in mixed case ("London",
+     *    "Dubai", "Paris"); when one exists, other foreign places with that
+     *    name go ("london" -> London, England only, not London, Ontario or
+     *    London, Ohio);
+     *  - a foreign town is dropped when a big region (vicinity / state) of
+     *    the same name is listed ("singapore" has none, so it stays).
+     */
+    const curated = (item) => /[a-z]/.test(String(item.cityName || ''));
+    const nameOf = (item) => String(item.cityName || '').trim().toUpperCase();
+    const exactName = (item) => score(item) === 0.5 || score(item) === 5;
+    const curatedForeign = new Set(cities.filter((item) => !isIndia(item) && exactName(item) && curated(item)).map(nameOf));
+    const bigForeign = new Set(cities.filter((item) => !isIndia(item) && score(item) === 0.5).map(nameOf));
+    const dropForeign = (item) =>
+        !isIndia(item) && (
+            (curatedForeign.has(nameOf(item)) && !curated(item)) ||
+            (foreignExact(item) && bigForeign.has(nameOf(item)))
+        );
 
     // place order: big foreign destination before an Indian town of that name
     const rank = (item) => {
@@ -468,8 +543,8 @@ export const mergeDestinationSuggestions = (cities = [], hotels = [], limit = 10
 
     // one row per place: the same place can come as city and as vicinity / state
     const seen = new Map();
-    const cityItems = cities
-        .filter((item) => isIndia(item) || keepForeign(item))
+    const matchedPlaces = cities
+        .filter((item) => (isIndia(item) || keepForeign(item)) && !dropForeign(item))
         .map((item, order) => ({ item, order, areas: areasUnder(item) }))
         .sort((a, b) =>
             rank(a.item) - rank(b.item) ||
@@ -485,7 +560,10 @@ export const mergeDestinationSuggestions = (cities = [], hotels = [], limit = 10
             if (repeat) return false;
             seen.set(key, [...earlier, item]);
             return true;
-        })
+        });
+    // only big cities / holiday places; a small town only when nothing big matched
+    const bigItems = matchedPlaces.filter(bigPlace);
+    const cityItems = (bigItems.length ? bigItems : matchedPlaces.slice(0, 3))
         .slice(0, hotelItems.length ? 6 : limit)
         .map((item, order) => ({ ...item, kind: 'CITY', order }));
 

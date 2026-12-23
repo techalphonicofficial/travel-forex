@@ -770,10 +770,15 @@ export default function FlightResultsPage() {
         flightLegs.findIndex((leg) => leg.key === activeLeg?.key)
     );
 
-    const legRoutes = useMemo(
-        () => (activeLeg?.isCombo ? activeLeg.routes : [activeLeg?.route].filter(Boolean)),
-        [activeLeg]
-    );
+    /*
+     * Domestic round trip: onward and return flights side by side, each list
+     * scrolls on its own, so both can be seen and picked together.
+     * (International round trips come as combined fares, one list.)
+     */
+    const splitView = tripType === 'ROUND_TRIP' && flightLegs.length === 2 && !flightLegs[0].isCombo;
+
+    const routesOf = (leg) => (leg?.isCombo ? leg.routes : [leg?.route].filter(Boolean));
+    const legRoutes = useMemo(() => routesOf(activeLeg), [activeLeg]);
 
     /* =====================================================
        FILTERING (flight level + fare level)
@@ -796,10 +801,10 @@ export default function FlightResultsPage() {
      * supplier). Merge them into one card with all fares, like TripJack,
      * so every card has a unique key and filters re-render correctly.
      */
-    const sourceFlights = useMemo(() => {
+    const mergeFlights = (flights) => {
         const merged = new Map();
 
-        (activeLeg?.flights || []).forEach((flight) => {
+        (flights || []).forEach((flight) => {
             const id = getFlightId(flight);
             const existing = merged.get(id);
 
@@ -815,14 +820,13 @@ export default function FlightResultsPage() {
         });
 
         return [...merged.values()];
-    }, [activeLeg]);
+    };
 
-    const enrichedFlights = useMemo(
-        () =>
-            sourceFlights.map((flight, index) => {
+    const enrichLeg = (leg) =>
+            mergeFlights(leg?.flights).map((flight, index) => {
                 const segments = getSegments(flight);
-                const journeys = activeLeg?.isCombo
-                    ? splitJourneys(segments, activeLeg.routes)
+                const journeys = leg?.isCombo
+                    ? splitJourneys(segments, leg.routes)
                     : [segments];
                 const fares = [...getFares(flight)].sort(
                     (a, b) => getFarePrice(a) - getFarePrice(b)
@@ -839,15 +843,22 @@ export default function FlightResultsPage() {
                     airlines: getAirlines(flight),
                     flightNumbers: getFlightNumbers(flight),
                 };
-            }),
-        [sourceFlights, activeLeg]
-    );
+            });
 
-    const visibleFlights = useMemo(() => {
+    // every leg prepared once per search
+    const legsData = useMemo(
+        () => flightLegs.map((leg) => ({ leg, routes: routesOf(leg), enriched: enrichLeg(leg) })),
+        // helpers above are pure
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [flightLegs]
+    );
+    const enrichedFlights = useMemo(() => legsData[activeLegIndex]?.enriched || [], [legsData, activeLegIndex]);
+
+    const filterAndSort = (enriched, routes) => {
         const f = filters;
         const flightNumberQuery = f.flightNumber.replace(/[^a-z0-9]/gi, '').toLowerCase();
 
-        const list = enrichedFlights
+        const list = enriched
             .map((item) => ({ ...item, visibleFares: item.fares.filter(fareMatches) }))
             .filter((item) => {
                 if (!item.visibleFares.length) return false;
@@ -871,7 +882,7 @@ export default function FlightResultsPage() {
 
                 if (f.hideNearbyAirports) {
                     const mismatch = item.journeys.some((journey, index) => {
-                        const route = legRoutes[index];
+                        const route = routes[index];
                         const from = route?.fromCityOrAirport?.code;
                         const to = route?.toCityOrAirport?.code;
                         return (
@@ -900,9 +911,16 @@ export default function FlightResultsPage() {
         };
 
         return sorters[sortBy] ? [...list].sort(sorters[sortBy]) : list;
+    };
+
+    // the same filters and sort apply to every leg shown
+    const visibleByLeg = useMemo(
+        () => legsData.map((data) => filterAndSort(data.enriched, data.routes)),
         // fareMatches only depends on filters
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enrichedFlights, filters, sortBy, legRoutes]);
+        [legsData, filters, sortBy]
+    );
+    const visibleFlights = visibleByLeg[activeLegIndex] || [];
 
     /* =====================================================
        FILTER OPTIONS (from current leg results)
@@ -927,7 +945,8 @@ export default function FlightResultsPage() {
             });
         };
 
-        enrichedFlights.forEach((item) => {
+        // side by side: options from both lists
+        (splitView ? legsData.flatMap((data) => data.enriched) : enrichedFlights).forEach((item) => {
             const cheapest = getFarePrice(item.fares[0]);
             if (!cheapest) return;
 
@@ -977,7 +996,7 @@ export default function FlightResultsPage() {
             minPrice: Number.isFinite(min) ? Math.floor(min) : 0,
             maxPrice: Math.ceil(max),
         };
-    }, [enrichedFlights]);
+    }, [enrichedFlights, legsData, splitView]);
 
     /* =====================================================
        FILTER ACTIONS
@@ -1247,7 +1266,7 @@ export default function FlightResultsPage() {
        SELECT FLIGHT + FARE
     ===================================================== */
 
-    const selectFlight = (item, fare) => {
+    const selectFlight = (item, fare, leg = activeLeg) => {
         if (unavailableFlights.includes(item.id)) {
             toast.error('Flight no longer available. Please choose another flight.');
             return;
@@ -1260,8 +1279,6 @@ export default function FlightResultsPage() {
             toast.error('Fare is no longer available. Please choose another flight.');
             return;
         }
-
-        const leg = activeLeg;
 
         const nextSelected = {
             ...selectedFlights,
@@ -1276,6 +1293,18 @@ export default function FlightResultsPage() {
         };
 
         setSelectedFlights(nextSelected);
+
+        // side by side: both lists stay on screen; the user changes either
+        // pick and goes on with Continue in the bar
+        if (splitView) {
+            toast.success(
+                flightLegs.every((l) => nextSelected[l.key])
+                    ? 'Both flights selected. Tap Continue to book.'
+                    : `${leg.title} flight selected. Now choose your ${flightLegs.find((l) => !nextSelected[l.key])?.title.toLowerCase()} flight.`,
+                { duration: 2200 }
+            );
+            return;
+        }
 
         // Every sector picked: go straight to fare review (Continue stays as a fallback)
         if (flightLegs.every((l) => nextSelected[l.key])) {
@@ -1381,9 +1410,9 @@ export default function FlightResultsPage() {
        RENDER HELPERS
     ===================================================== */
 
-    const renderJourneyRow = (summary, journeyIndex, item) => {
+    const renderJourneyRow = (summary, journeyIndex, item, routes = legRoutes) => {
         const { first, last } = summary;
-        const route = legRoutes[journeyIndex];
+        const route = routes[journeyIndex];
 
         return (
             <div className="fr-journey" key={journeyIndex}>
@@ -1552,8 +1581,10 @@ export default function FlightResultsPage() {
         })
         .filter(Boolean);
 
-    const togglePick = (item, fare) => {
-        const key = activeLeg.key;
+    const togglePick = (item, fare, leg = activeLeg) => {
+        const key = leg.key;
+        // compare / share works on one leg at a time (the one last touched)
+        if (key !== activeLeg?.key) setActiveLegKey(key);
         const list = picked[key] || [];
         if (list.some((pick) => pick.id === item.id)) {
             setPicked({ ...picked, [key]: list.filter((pick) => pick.id !== item.id) });
@@ -1564,7 +1595,8 @@ export default function FlightResultsPage() {
             return;
         }
         setPicked({ ...picked, [key]: [...list, { id: item.id, fareId: fare?.id }] });
-        if (!list.length && enrichedFlights.length > 1) toast('Added. Add one more flight to compare.', { icon: 'ℹ️', duration: 2500 });
+        const legCount = legsData.find((data) => data.leg.key === key)?.enriched.length || 0;
+        if (!list.length && legCount > 1) toast('Added. Add one more flight to compare.', { icon: 'ℹ️', duration: 2500 });
     };
 
     const shareRouteLabel = activeLeg?.isCombo
@@ -1574,8 +1606,10 @@ export default function FlightResultsPage() {
         ? routeInfos.map((route) => formatDate(route?.travelDate)).join(' – ')
         : formatDate(activeLeg?.route?.travelDate || search.departureDate);
 
-    const renderFlightCard = (item) => {
-        const selected = selectedFlights[activeLeg.key];
+    const renderFlightCard = (item, leg = activeLeg, routes = legRoutes) => {
+        const selected = selectedFlights[leg.key];
+        const cardPicks = picked[leg.key] || [];
+        const isPicked = cardPicks.some((pick) => pick.id === item.id);
         const isSelected = selected?.flightId === item.id;
         const isUnavailable = unavailableFlights.includes(item.id);
         const fares = item.visibleFares;
@@ -1584,7 +1618,9 @@ export default function FlightResultsPage() {
             (isSelected && fares.find((fare) => fare.id === selected.fareId)) ||
             fares[0];
         const openTab = detailsOpen[item.id];
-        const faresToShow = showAllFares[item.id] ? fares : fares.slice(0, 3);
+        // side by side: one fare per card (more on tap), so more flights fit
+        const faresShown = splitView ? 1 : 3;
+        const faresToShow = showAllFares[item.id] ? fares : fares.slice(0, faresShown);
         const mainAirline = item.airlines[0] || {};
         const seatsLeft = getSeatsLeft(chosenFare);
 
@@ -1608,7 +1644,7 @@ export default function FlightResultsPage() {
                     </div>
 
                     <div className="fr-journeys">
-                        {item.summaries.map((summary, index) => renderJourneyRow(summary, index, item))}
+                        {item.summaries.map((summary, index) => renderJourneyRow(summary, index, item, routes))}
                     </div>
 
                     <div className="fr-price-col">
@@ -1660,7 +1696,7 @@ export default function FlightResultsPage() {
                         );
                     })}
 
-                    {fares.length > 3 && (
+                    {fares.length > faresShown && (
                         <button
                             type="button"
                             className="fr-more-fares"
@@ -1668,7 +1704,7 @@ export default function FlightResultsPage() {
                                 setShowAllFares((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                             }
                         >
-                            {showAllFares[item.id] ? 'Show less' : `+${fares.length - 3} more fares`}
+                            {showAllFares[item.id] ? 'Show less' : `+${fares.length - faresShown} more fares`}
                         </button>
                     )}
                 </div>
@@ -1694,18 +1730,18 @@ export default function FlightResultsPage() {
 
                     <button
                         type="button"
-                        className={`ssb-toggle ${legPicks.some((pick) => pick.id === item.id) ? 'active' : ''}`}
-                        onClick={() => togglePick(item, chosenFare)}
-                        aria-pressed={legPicks.some((pick) => pick.id === item.id)}
+                        className={`ssb-toggle ${isPicked ? 'active' : ''}`}
+                        onClick={() => togglePick(item, chosenFare, leg)}
+                        aria-pressed={isPicked}
                     >
-                        {legPicks.some((pick) => pick.id === item.id) ? '✓ Added' : enrichedFlights.length > 1 ? '＋ Compare & share' : '＋ Share'}
+                        {isPicked ? '✓ Added' : splitView ? '＋ Compare' : enrichedFlights.length > 1 ? '＋ Compare & share' : '＋ Share'}
                     </button>
 
                     <button
                         type="button"
                         className="fr-select-btn"
                         disabled={isUnavailable || reviewLoading}
-                        onClick={() => selectFlight(item, chosenFare)}
+                        onClick={() => selectFlight(item, chosenFare, leg)}
                     >
                         {isUnavailable
                             ? 'Unavailable'
@@ -1752,6 +1788,11 @@ export default function FlightResultsPage() {
 
     const firstRoute = routeInfos[0];
     const lastRoute = routeInfos[routeInfos.length - 1];
+    // side by side: the bar is always there, showing both picks and the total
+    const showSelectionBar = splitView || Object.keys(selectedFlights).length > 0;
+    const totalVisible = splitView
+        ? visibleByLeg.reduce((sum, list) => sum + list.length, 0)
+        : visibleFlights.length;
     const fareTypeLabel =
         search.fareType && search.fareType !== 'REGULAR' ? humanize(search.fareType) : null;
 
@@ -1763,7 +1804,7 @@ export default function FlightResultsPage() {
         <>
             <Toaster position="top-right" toastOptions={{ duration: 3500 }} />
 
-            <main className={`flight-results-page ${Object.keys(selectedFlights).length ? 'has-bar' : ''} ${pickedRows.length ? 'has-picks' : ''}`}>
+            <main className={`flight-results-page ${showSelectionBar ? 'has-bar' : ''} ${splitView ? 'is-split' : ''} ${pickedRows.length ? 'has-picks' : ''}`}>
 
                 {/* SEARCH SUMMARY + MODIFY */}
                 <div className="fr-summary-bar">
@@ -1834,7 +1875,7 @@ export default function FlightResultsPage() {
                 </div>
 
                 {/* SELECTION BAR (sticky, top) */}
-                {Object.keys(selectedFlights).length > 0 && (
+                {showSelectionBar && (
                     <div className="fr-bottom-bar">
                         <div className="results-container fr-bottom-inner">
                             <div className="fr-bottom-legs">
@@ -1942,8 +1983,8 @@ export default function FlightResultsPage() {
                         </FilterSection>
 
                         {[
-                            ['departureSlots', `Departure from ${legRoutes[0]?.fromCityOrAirport?.code || ''}`],
-                            ['arrivalSlots', `Arrival at ${legRoutes[0]?.toCityOrAirport?.code || ''}`],
+                            ['departureSlots', splitView ? 'Departure time' : `Departure from ${legRoutes[0]?.fromCityOrAirport?.code || ''}`],
+                            ['arrivalSlots', splitView ? 'Arrival time' : `Arrival at ${legRoutes[0]?.toCityOrAirport?.code || ''}`],
                         ].map(([key, title]) => (
                             <FilterSection key={key} title={title} onClear={filters[key].length ? () => updateFilter(key, []) : null}>
                                 <div className="fr-box-grid fr-box-grid-2">
@@ -2115,7 +2156,7 @@ export default function FlightResultsPage() {
 
                         <div className="fr-mobile-apply">
                             <button type="button" onClick={() => setMobileFiltersOpen(false)}>
-                                Show {visibleFlights.length} flights
+                                Show {totalVisible} flights
                             </button>
                         </div>
                     </aside>
@@ -2126,11 +2167,13 @@ export default function FlightResultsPage() {
                         <PriceNote type="flight" />
 
                         {/* SECTOR STEPPER (domestic round trip / multi city) */}
+                        {/* side by side: these only choose which date strip is shown */}
+                        {splitView && <div className="fr-split-datehint">Change date for:</div>}
                         {flightLegs.length > 1 && (
-                            <div className="fr-steps">
+                            <div className={`fr-steps ${splitView ? 'fr-steps-dates' : ''}`}>
                                 {flightLegs.map((leg, index) => {
                                     const done = selectedFlights[leg.key];
-                                    const unlocked = index === 0 || selectedFlights[flightLegs[index - 1].key] || done;
+                                    const unlocked = splitView || index === 0 || selectedFlights[flightLegs[index - 1].key] || done;
                                     return (
                                         <button
                                             key={leg.key}
@@ -2139,7 +2182,7 @@ export default function FlightResultsPage() {
                                             className={`${leg.key === activeLeg?.key ? 'active' : ''} ${done ? 'done' : ''}`}
                                             onClick={() => {
                                                 setActiveLegKey(leg.key);
-                                                resetFilters();
+                                                if (!splitView) resetFilters();
                                             }}
                                         >
                                             <small>{done ? '✓ ' : ''}{leg.title}</small>
@@ -2225,12 +2268,47 @@ export default function FlightResultsPage() {
                             </div>
                         )}
 
-                        <div className="fr-count">
-                            Showing {visibleFlights.length} of {enrichedFlights.length} flights
-                            {activeLeg && flightLegs.length > 1 && ` • ${activeLeg.title}`}
-                        </div>
+                        {!splitView && (
+                            <div className="fr-count">
+                                Showing {visibleFlights.length} of {enrichedFlights.length} flights
+                                {activeLeg && flightLegs.length > 1 && ` • ${activeLeg.title}`}
+                            </div>
+                        )}
 
-                        {visibleFlights.length === 0 ? (
+                        {splitView ? (
+                            <div className="fr-split">
+                                {legsData.map(({ leg, routes, enriched }, index) => {
+                                    const list = visibleByLeg[index] || [];
+                                    const chosen = selectedFlights[leg.key];
+                                    return (
+                                        <div className="fr-split-col" key={leg.key}>
+                                            <div className={`fr-split-head ${chosen ? 'done' : ''}`}>
+                                                <div>
+                                                    <small>{chosen ? '✓ ' : ''}{leg.title}</small>
+                                                    <strong>{leg.route?.fromCityOrAirport?.code} → {leg.route?.toCityOrAirport?.code}</strong>
+                                                    <span>{formatDate(leg.route?.travelDate)}</span>
+                                                </div>
+                                                <em>{list.length} of {enriched.length} flights</em>
+                                            </div>
+                                            <div className="fr-split-list">
+                                                {list.length ? (
+                                                    list.map((item) => renderFlightCard(item, leg, routes))
+                                                ) : (
+                                                    <div className="fr-empty">
+                                                        {enriched.length ? 'No flights match the selected filters.' : 'No flights found.'}
+                                                        {enriched.length > 0 && (
+                                                            <div>
+                                                                <button type="button" className="fr-modify-btn" onClick={resetFilters}>Reset filters</button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : visibleFlights.length === 0 ? (
                             <div className="fr-empty">
                                 {enrichedFlights.length
                                     ? 'No flights match the selected filters.'

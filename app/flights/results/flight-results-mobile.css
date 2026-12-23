@@ -214,3 +214,233 @@
         padding: 8px 18px;
     }
 }
+
+/* ---------- Round trip: onward + return side by side ---------- */
+
+.fr-split-datehint {
+    margin: 0 0 6px;
+    color: var(--fr-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.fr-steps.fr-steps-dates {
+    flex-direction: row;
+}
+
+.fr-steps.fr-steps-dates button {
+    flex: 1 1 0;
+}
+
+.fr-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+}
+
+.fr-split-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--fr-border);
+    border-radius: 14px;
+    background: #f6f9fd;
+}
+
+.fr-split-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--fr-border);
+    background: #fff;
+}
+
+.fr-split-head small {
+    display: block;
+    color: var(--fr-primary);
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+.fr-split-head.done small {
+    color: #15803d;
+}
+
+.fr-split-head strong {
+    margin-right: 6px;
+    font-size: 15px;
+}
+
+.fr-split-head span,
+.fr-split-head em {
+    color: var(--fr-muted);
+    font-size: 12px;
+    font-style: normal;
+}
+
+.fr-split-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 320px;
+    max-height: calc(100vh - var(--bk-offset, 0px) - 230px);
+    padding: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* compact card inside a column */
+.fr-split .fr-card {
+    flex: 0 0 auto;
+}
+
+.fr-split .fr-card-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 12px;
+}
+
+.fr-split .fr-journeys {
+    grid-column: 1 / -1;
+    grid-row: 2;
+}
+
+.fr-split .fr-journey {
+    grid-template-columns: 64px minmax(0, 1fr) 64px;
+    gap: 6px;
+}
+
+.fr-split .fr-point strong {
+    font-size: 16px;
+}
+
+.fr-split .fr-price-col strong {
+    font-size: 17px;
+}
+
+.fr-split .fr-fares {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 0 12px 10px;
+}
+
+.fr-split .fr-card-foot {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+}
+
+.fr-split .fr-tabs {
+    flex: 1 1 100%;
+}
+
+.fr-split .fr-tabs button {
+    padding: 4px 6px;
+    font-size: 11px;
+}
+
+.fr-split .fr-card-foot .fr-select-btn {
+    margin-left: auto;
+}
+
+@media (max-width: 991.98px) {
+    .fr-split-list {
+        max-height: calc(100vh - 150px);
+    }
+}
+
+/* phones: two narrow columns, only the essentials on each card */
+@media (max-width: 767.98px) {
+    .fr-split {
+        gap: 6px;
+    }
+
+    .fr-split-head {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 8px;
+    }
+
+    .fr-split-head strong {
+        font-size: 13px;
+    }
+
+    .fr-split-list {
+        min-height: 260px;
+        gap: 8px;
+        padding: 6px;
+    }
+
+    .fr-split .fr-card-main {
+        padding: 8px;
+        gap: 6px;
+    }
+
+    .fr-split .fr-airline strong {
+        font-size: 12px;
+    }
+
+    .fr-split .fr-airline small,
+    .fr-split .fr-price-col small,
+    .fr-split .fr-price-from,
+    .fr-split .fr-path small,
+    .fr-split .fr-point small {
+        display: none;
+    }
+
+    .fr-split .fr-journey {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 4px;
+    }
+
+    .fr-split .fr-point strong {
+        font-size: 13px;
+    }
+
+    .fr-split .fr-price-col {
+        grid-column: 1 / -1;
+        grid-row: 3;
+    }
+
+    .fr-split .fr-fares {
+        padding: 0 8px 8px;
+    }
+
+    .fr-split .fr-fare {
+        padding: 6px;
+    }
+
+    .fr-split .fr-fare-info small {
+        display: none;
+    }
+
+    .fr-split .fr-card-foot {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 6px 8px;
+    }
+
+    .fr-split .fr-card-foot .ssb-toggle {
+        display: none;
+    }
+
+    .fr-split .fr-card-foot .fr-select-btn {
+        width: 100%;
+        margin-left: 0;
+    }
+}
+@media (max-width: 767.98px) {
+    .fr-split .fr-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .fr-split .fr-tag.warning {
+        display: none;
+    }
+}
